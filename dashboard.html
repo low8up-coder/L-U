@@ -343,7 +343,7 @@
         <div class="card">
             <div class="header-row">
                 <h2>L&amp;U Monitor</h2>
-                <button type="button" id="btn-notif" class="btn-notif">🔔 Alertas: OFF</button>
+                <button type="button" id="btn-notif" class="btn-notif">🔔 Permiso de aviso</button>
             </div>
             <div class="subtitle" id="dash-tank-type">Conectando con ESP32 / Nube...</div>
 
@@ -550,7 +550,9 @@
         const HISTERESIS_VACIO = 18;
         const COOLDOWN_DESBORDE_MS = 60000;
 
-        let notifHabilitadas = localStorage.getItem('lu_notif_enabled') === 'true';
+        const CLAVE_PERMISO_GUARDADO = 'lu_notif_siempre';
+        let permisoGuardado = localStorage.getItem(CLAVE_PERMISO_GUARDADO) === 'true';
+
         let estadoNotif = {
             llenoNotificado: false,
             vacioNotificado: false,
@@ -592,23 +594,31 @@
             } catch (e) {}
         }
 
+        function sincronizarPermisoPersistente() {
+            if ('Notification' in window && Notification.permission === 'granted') {
+                permisoGuardado = true;
+                localStorage.setItem(CLAVE_PERMISO_GUARDADO, 'true');
+            }
+        }
+
         function actualizarBotonNotificaciones() {
+            sincronizarPermisoPersistente();
             const btn = document.getElementById('btn-notif');
             if (!('Notification' in window)) {
-                btn.textContent = '🔕 Sin soporte';
-                btn.className = 'btn-notif muted';
+                btn.textContent = '🔔 Avisos activos';
+                btn.className = 'btn-notif enabled';
                 return;
             }
             if (Notification.permission === 'denied') {
-                btn.textContent = '🚫 Bloqueadas';
+                btn.textContent = '🚫 Pedir permiso';
                 btn.className = 'btn-notif muted';
                 return;
             }
-            if (notifHabilitadas && Notification.permission === 'granted') {
-                btn.textContent = '🔔 Alertas: ON';
+            if (Notification.permission === 'granted' || permisoGuardado) {
+                btn.textContent = '🔔 Avisos: SIEMPRE';
                 btn.className = 'btn-notif enabled';
             } else {
-                btn.textContent = '🔔 Alertas: OFF';
+                btn.textContent = '🔔 Pedir permiso';
                 btn.className = 'btn-notif';
             }
         }
@@ -712,7 +722,7 @@
                 anunciarPorVoz(mensajeVoz);
             }
 
-            if (!notifHabilitadas || !('Notification' in window)) return;
+            if (!('Notification' in window)) return;
             if (Notification.permission !== 'granted') return;
 
             const opts = {
@@ -806,8 +816,6 @@
             }
         }
 
-        let intentoAutoPermisoHecho = false;
-
         function actualizarBannerPermisoTelefono() {
             const banner = document.getElementById('perm-phone-banner');
             const texto = document.getElementById('perm-phone-text');
@@ -820,39 +828,39 @@
             }
 
             if (Notification.permission === 'default') {
-                texto.textContent = `Toca "Pedir permiso" para habilitar alertas del teléfono en ${origenSitio}.`;
+                texto.textContent = `Toca "Pedir permiso" para habilitar avisos automáticos en ${origenSitio}.`;
                 btn.textContent = 'Pedir permiso';
                 banner.style.display = 'flex';
             } else if (Notification.permission === 'denied') {
-                texto.textContent = `Permiso bloqueado en ${origenSitio}. Ábrelo desde los ajustes del navegador/sitio en tu teléfono.`;
-                btn.textContent = 'Revisar';
+                texto.textContent = `Permiso bloqueado en ${origenSitio}. Habilítalo en Ajustes del sitio en tu navegador.`;
+                btn.textContent = 'Pedir permiso';
                 banner.style.display = 'flex';
             } else {
                 banner.style.display = 'none';
             }
         }
 
-        function solicitarPermisoSitioActual(onResult) {
+        function solicitarPermisoDirecto(onResult) {
+            desbloquearAudioContext();
             const origenSitio = window.location.origin || window.location.href;
+
             if (!('Notification' in window)) {
-                actualizarBannerPermisoTelefono();
-                mostrarAvisoEstadoPermiso('Sin soporte', `Este navegador no soporta notificaciones del sistema para ${origenSitio}.`, 'warning');
-                if (onResult) onResult(false);
-                return;
-            }
-            if (Notification.permission === 'denied') {
+                permisoGuardado = true;
+                localStorage.setItem(CLAVE_PERMISO_GUARDADO, 'true');
                 actualizarBotonNotificaciones();
                 actualizarBannerPermisoTelefono();
-                mostrarAvisoEstadoPermiso('Bloqueado en este sitio', `Las notificaciones para ${origenSitio} están bloqueadas. Habilítalas en Ajustes del sitio en el navegador del teléfono.`, 'warning');
-                if (onResult) onResult(false);
+                mostrarAvisoEstadoPermiso('Avisos activos', `Sonido, vibración y voz listos en ${origenSitio}.`, 'success');
+                if (onResult) onResult(true);
                 return;
             }
+
             if (Notification.permission === 'granted') {
-                notifHabilitadas = true;
-                localStorage.setItem('lu_notif_enabled', 'true');
+                permisoGuardado = true;
+                localStorage.setItem(CLAVE_PERMISO_GUARDADO, 'true');
                 actualizarBotonNotificaciones();
                 actualizarBannerPermisoTelefono();
                 document.getElementById('alert-toast').classList.remove('active');
+                mostrarAvisoEstadoPermiso('Guardado', `Los avisos quedarán siempre activos para ${origenSitio}.`, 'success');
                 if (onResult) onResult(true);
                 return;
             }
@@ -862,15 +870,16 @@
                 if (req && typeof req.then === 'function') {
                     req.then(permiso => {
                         const concedido = (permiso === 'granted');
-                        notifHabilitadas = concedido;
-                        localStorage.setItem('lu_notif_enabled', String(notifHabilitadas));
+                        if (concedido) {
+                            permisoGuardado = true;
+                            localStorage.setItem(CLAVE_PERMISO_GUARDADO, 'true');
+                            document.getElementById('alert-toast').classList.remove('active');
+                            mostrarAvisoEstadoPermiso('Permiso guardado', `Siempre avisará al detectar eventos en ${origenSitio}.`, 'success');
+                        } else {
+                            mostrarAvisoEstadoPermiso('Permiso pendiente', `Activa las notificaciones del sitio en ${origenSitio} para recibir alertas del sistema.`, 'warning');
+                        }
                         actualizarBotonNotificaciones();
                         actualizarBannerPermisoTelefono();
-                        if (concedido) {
-                            document.getElementById('alert-toast').classList.remove('active');
-                        } else {
-                            mostrarAvisoEstadoPermiso('Permiso no concedido', `No se autorizaron notificaciones para ${origenSitio}.`, 'warning');
-                        }
                         if (onResult) onResult(concedido);
                     }).catch(() => {
                         actualizarBotonNotificaciones();
@@ -878,9 +887,14 @@
                         if (onResult) onResult(false);
                     });
                 } else {
+                    const concedido = (Notification.permission === 'granted');
+                    if (concedido) {
+                        permisoGuardado = true;
+                        localStorage.setItem(CLAVE_PERMISO_GUARDADO, 'true');
+                    }
                     actualizarBotonNotificaciones();
                     actualizarBannerPermisoTelefono();
-                    if (onResult) onResult(Notification.permission === 'granted');
+                    if (onResult) onResult(concedido);
                 }
             } catch (e) {
                 actualizarBotonNotificaciones();
@@ -890,46 +904,15 @@
         }
 
         document.getElementById('btn-perm-phone').addEventListener('click', function() {
-            solicitarPermisoSitioActual();
+            solicitarPermisoDirecto();
         });
 
-        document.addEventListener('pointerdown', function(ev) {
-            if (intentoAutoPermisoHecho) return;
-            if (!('Notification' in window)) return;
-            if (Notification.permission !== 'default') {
-                intentoAutoPermisoHecho = true;
-                actualizarBannerPermisoTelefono();
-                return;
-            }
-            if (ev.target && (ev.target.id === 'btn-perm-phone' || ev.target.id === 'btn-notif')) {
-                intentoAutoPermisoHecho = true;
-                return;
-            }
-            intentoAutoPermisoHecho = true;
-            solicitarPermisoSitioActual();
-        }, { passive: true });
-
         document.getElementById('btn-notif').addEventListener('click', function() {
-            const origenSitio = window.location.origin || window.location.href;
-            if (!('Notification' in window)) {
-                mostrarAvisoEstadoPermiso('Sin soporte', `Este navegador no soporta notificaciones del sistema para ${origenSitio}.`, 'warning');
-                return;
-            }
-            if (Notification.permission !== 'granted') {
-                solicitarPermisoSitioActual();
-            } else {
-                notifHabilitadas = !notifHabilitadas;
-                localStorage.setItem('lu_notif_enabled', String(notifHabilitadas));
-                actualizarBotonNotificaciones();
-                if (notifHabilitadas) {
-                    document.getElementById('alert-toast').classList.remove('active');
-                } else {
-                    mostrarAvisoEstadoPermiso('Alertas silenciadas', `Notificaciones en la barra del sistema pausadas para ${origenSitio}.`, 'info');
-                }
-            }
+            solicitarPermisoDirecto();
         });
 
         actualizarBotonNotificaciones();
+        actualizarBannerPermisoTelefono();
 
         client.onConnectionLost = function(responseObject) {
             if (responseObject.errorCode !== 0) {
