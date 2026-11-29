@@ -404,7 +404,7 @@
                     <button type="button" id="btn-toggle-edit" class="btn-edit-inline">✏️ Editar</button>
                 </div>
                 <div class="plan-desc" id="dash-plan-desc">--</div>
-                <div class="countdown-text" id="dash-countdown">⏳ Próximo ciclo en: calculando...</div>
+                <div class="countdown-text" id="dash-countdown">⏳ Esperando cálculo del ESP32...</div>
 
                 <div id="quick-edit-panel" class="quick-edit-panel hidden">
                     <div style="margin-bottom: 8px;">
@@ -436,7 +436,7 @@
                             </div>
                         </div>
 
-                        <span class="qe-label" style="color: var(--success-color);">⚡ HORARIO DE TRABAJO (AUTOCALCULADO)</span>
+                        <span class="qe-label" style="color: var(--success-color);">⚡ HORARIO DE TRABAJO (Definido por ESP32)</span>
                         <div class="qe-grid">
                             <div class="qe-box">
                                 <span class="qe-sub">INICIO TRABAJO</span>
@@ -529,9 +529,9 @@
     <script>
         const mqtt_host = "de96f323.ala.us-east-1.emqxsl.com";
         const mqtt_port = 8084;
-        const mqtt_user = "Admin"; 
-        const mqtt_pass = "Admin"; 
-        
+        const mqtt_user = "Admin";
+        const mqtt_pass = "Admin";
+
         let clientId = "WebClient_" + Math.random().toString(16).substring(2, 8);
         let client = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", clientId);
         let reconnectTimer = null;
@@ -542,7 +542,11 @@
         let tanqueLlenoActivo = false;
         let tanqueVacioActivo = false;
 
-        // Umbrales y estado de notificaciones con histeresis/cooldown anti-spam
+        let espTiempoLlenadoTexto = null;
+        let espCuentaRegresivaTexto = null;
+        let espCuentaRegresivaSeg = null;
+        let espPlanEstadoTexto = null;
+
         const UMBRAL_LLENO = 98;
         const HISTERESIS_LLENO = 90;
         const UMBRAL_VACIO = 10;
@@ -556,7 +560,6 @@
             ultimoDesbordeMs: 0
         };
         let audioCtx = null;
-        let audioDesbloqueado = false;
 
         function desbloquearAudioContext() {
             try {
@@ -564,9 +567,7 @@
                 if (!AudioContextClass) return;
                 if (!audioCtx) audioCtx = new AudioContextClass();
                 if (audioCtx.state === 'suspended') {
-                    audioCtx.resume().then(() => { audioDesbloqueado = true; }).catch(() => {});
-                } else {
-                    audioDesbloqueado = true;
+                    audioCtx.resume().catch(() => {});
                 }
             } catch (e) {}
         }
@@ -649,7 +650,6 @@
 
                 if (audioCtx.state === 'suspended') {
                     audioCtx.resume().then(() => {
-                        audioDesbloqueado = true;
                         programarNotasAudio(audioCtx, tipo);
                     }).catch(() => {});
                     return;
@@ -742,9 +742,7 @@
                         window.focus();
                         this.close();
                     };
-                } catch (e) {
-                    console.warn("Error enviando Notification:", e);
-                }
+                } catch (e) {}
             }
         }
 
@@ -759,7 +757,6 @@
             const litrosRedondeados = Math.round(litros);
             const capRedondeada = Math.round(capacidadTotal);
 
-            // 1. Posible desbordamiento (>100% o bandera ESP32)
             if (riesgoDesbordeActivo) {
                 if (ahora - estadoNotif.ultimoDesbordeMs >= COOLDOWN_DESBORDE_MS) {
                     estadoNotif.ultimoDesbordeMs = ahora;
@@ -773,7 +770,6 @@
                 }
             }
 
-            // 2. Tanque lleno (>= 98% con re-armado por debajo de 90%)
             if (!riesgoDesbordeActivo && nivelReal >= UMBRAL_LLENO) {
                 tanqueLlenoActivo = true;
                 if (!estadoNotif.llenoNotificado) {
@@ -793,7 +789,6 @@
                 tanqueLlenoActivo = false;
             }
 
-            // 3. Tanque vacío (<= 10% con re-armado por encima de 18%)
             if (nivelReal <= UMBRAL_VACIO) {
                 tanqueVacioActivo = true;
                 if (!estadoNotif.vacioNotificado) {
@@ -941,7 +936,6 @@
 
         client.onConnectionLost = function(responseObject) {
             if (responseObject.errorCode !== 0) {
-                console.warn("MQTT desconectado:", responseObject.errorMessage);
                 agendarReconexionMQTT();
             }
         };
@@ -949,19 +943,9 @@
         client.onMessageArrived = function(message) {
             if (message.destinationName === "lu/tank/telemetry") {
                 try {
-                    let data = JSON.parse(message.payloadString);
-                    fallaEcoActiva = (data.falla_eco === 1);
-                    riesgoDesbordeActivo = (data.riesgo_desborde === 1 || Number(data.nivel) > 100);
-                    if (Date.now() >= bloqueoSyncHasta) {
-                        manualPump1 = (data.pump1 === 1);
-                        manualPump2 = (data.pump2 === 1);
-                    }
-                    actualizarEstadoRelesWeb();
-                    sincronizarPlanDesdeESP32(data);
-                    actualizarDashboardVisual(data);
-                } catch(e) {
-                    console.error("Error parseando telemetria MQTT:", e);
-                }
+                    const data = JSON.parse(message.payloadString);
+                    aplicarTelemetriaESP32(data, true);
+                } catch (e) {}
             }
         };
 
@@ -975,18 +959,16 @@
 
         function conectarMQTT() {
             if (client.isConnected()) return;
-            let options = {
-                invocationContext: {host: mqtt_host, port: Number(mqtt_port), clientId: clientId},
+            const options = {
+                invocationContext: { host: mqtt_host, port: Number(mqtt_port), clientId: clientId },
                 timeout: 5,
                 useSSL: true,
                 userName: mqtt_user,
                 password: mqtt_pass,
                 onSuccess: function() {
-                    console.log("Conectado a EMQX Cloud WSS");
                     client.subscribe("lu/tank/telemetry");
                 },
-                onFailure: function(message) {
-                    console.warn("Fallo conexion MQTT WSS:", message.errorMessage);
+                onFailure: function() {
                     agendarReconexionMQTT();
                 }
             };
@@ -1001,14 +983,13 @@
 
         function enviarComandoRemoto(topic, payloadObj) {
             if (client && client.isConnected()) {
-                let message = new Paho.MQTT.Message(JSON.stringify(payloadObj));
+                const message = new Paho.MQTT.Message(JSON.stringify(payloadObj));
                 message.destinationName = topic;
                 client.send(message);
             }
         }
 
         const rawConfig = localStorage.getItem('lu_tank_config');
-        
         let cfg = rawConfig ? JSON.parse(rawConfig) : {
             model: 'presion',
             restStartH: 12, restStartM: 0, restStartAmPm: 'AM',
@@ -1067,21 +1048,13 @@
         });
 
         function sincronizarHorariosDashboard() {
-            const restEndH = document.getElementById('qe-rest-end-h').value;
-            const restEndM = document.getElementById('qe-rest-end-m').value;
-            const restEndAmPm = document.getElementById('qe-rest-end-ampm').value;
+            document.getElementById('qe-work-start-h').value = document.getElementById('qe-rest-end-h').value;
+            document.getElementById('qe-work-start-m').value = document.getElementById('qe-rest-end-m').value;
+            document.getElementById('qe-work-start-ampm').value = document.getElementById('qe-rest-end-ampm').value;
 
-            const restStartH = document.getElementById('qe-rest-start-h').value;
-            const restStartM = document.getElementById('qe-rest-start-m').value;
-            const restStartAmPm = document.getElementById('qe-rest-start-ampm').value;
-
-            document.getElementById('qe-work-start-h').value = restEndH;
-            document.getElementById('qe-work-start-m').value = restEndM;
-            document.getElementById('qe-work-start-ampm').value = restEndAmPm;
-
-            document.getElementById('qe-work-end-h').value = restStartH;
-            document.getElementById('qe-work-end-m').value = restStartM;
-            document.getElementById('qe-work-end-ampm').value = restStartAmPm;
+            document.getElementById('qe-work-end-h').value = document.getElementById('qe-rest-start-h').value;
+            document.getElementById('qe-work-end-m').value = document.getElementById('qe-rest-start-m').value;
+            document.getElementById('qe-work-end-ampm').value = document.getElementById('qe-rest-start-ampm').value;
         }
 
         ['qe-rest-start-h', 'qe-rest-start-m', 'qe-rest-start-ampm', 'qe-rest-end-h', 'qe-rest-end-m', 'qe-rest-end-ampm'].forEach(id => {
@@ -1141,17 +1114,6 @@
                     cfg.pumpAlternateIntervalMins = totalMins;
                     cambiado = true;
                 }
-            } else {
-                if (data.pumpAlternateHours !== undefined && Number(data.pumpAlternateHours) !== Number(cfg.pumpAlternateHours)) {
-                    cfg.pumpAlternateHours = Number(data.pumpAlternateHours);
-                    cfg.pumpAlternateIntervalMins = (cfg.pumpAlternateHours * 60) + (Number(cfg.pumpAlternateMinutes || 0));
-                    cambiado = true;
-                }
-                if (data.pumpAlternateMinutes !== undefined && Number(data.pumpAlternateMinutes) !== Number(cfg.pumpAlternateMinutes || 0)) {
-                    cfg.pumpAlternateMinutes = Number(data.pumpAlternateMinutes);
-                    cfg.pumpAlternateIntervalMins = (Number(cfg.pumpAlternateHours || 0) * 60) + cfg.pumpAlternateMinutes;
-                    cambiado = true;
-                }
             }
             if (data.nmDays !== undefined) {
                 const arrDias = Array.isArray(data.nmDays)
@@ -1178,7 +1140,6 @@
             if (cambiado) {
                 localStorage.setItem('lu_tank_config', JSON.stringify(cfg));
                 renderPlanText();
-                actualizarCuentaRegresiva();
                 if (!document.getElementById('quick-edit-panel').classList.contains('hidden')) {
                     cargarFormularioRapido();
                 }
@@ -1262,8 +1223,7 @@
         });
 
         document.getElementById('btn-qe-save').addEventListener('click', () => {
-            const modeloElegido = document.getElementById('qe-model-select').value;
-            cfg.model = modeloElegido;
+            cfg.model = document.getElementById('qe-model-select').value;
 
             if (cfg.model === 'presion') {
                 const altHours = parseInt(document.getElementById('qe-pump-alternate').value, 10);
@@ -1276,20 +1236,20 @@
                 cfg.pumpAlternateMinutes = altMins;
                 cfg.pumpAlternateIntervalMins = (altHours * 60) + altMins;
 
-                cfg.restStartH = parseInt(document.getElementById('qe-rest-start-h').value);
-                cfg.restStartM = parseInt(document.getElementById('qe-rest-start-m').value);
+                cfg.restStartH = parseInt(document.getElementById('qe-rest-start-h').value, 10);
+                cfg.restStartM = parseInt(document.getElementById('qe-rest-start-m').value, 10);
                 cfg.restStartAmPm = document.getElementById('qe-rest-start-ampm').value;
 
-                cfg.restEndH = parseInt(document.getElementById('qe-rest-end-h').value);
-                cfg.restEndM = parseInt(document.getElementById('qe-rest-end-m').value);
+                cfg.restEndH = parseInt(document.getElementById('qe-rest-end-h').value, 10);
+                cfg.restEndM = parseInt(document.getElementById('qe-rest-end-m').value, 10);
                 cfg.restEndAmPm = document.getElementById('qe-rest-end-ampm').value;
 
-                cfg.workStartH = parseInt(document.getElementById('qe-work-start-h').value);
-                cfg.workStartM = parseInt(document.getElementById('qe-work-start-m').value);
+                cfg.workStartH = parseInt(document.getElementById('qe-work-start-h').value, 10);
+                cfg.workStartM = parseInt(document.getElementById('qe-work-start-m').value, 10);
                 cfg.workStartAmPm = document.getElementById('qe-work-start-ampm').value;
 
-                cfg.workEndH = parseInt(document.getElementById('qe-work-end-h').value);
-                cfg.workEndM = parseInt(document.getElementById('qe-work-end-m').value);
+                cfg.workEndH = parseInt(document.getElementById('qe-work-end-h').value, 10);
+                cfg.workEndM = parseInt(document.getElementById('qe-work-end-m').value, 10);
                 cfg.workEndAmPm = document.getElementById('qe-work-end-ampm').value;
 
                 cfg.restTime = `${cfg.restStartH}:${formatMin(cfg.restStartM)} ${cfg.restStartAmPm} a ${cfg.restEndH}:${formatMin(cfg.restEndM)} ${cfg.restEndAmPm}`;
@@ -1306,12 +1266,12 @@
                 }
 
                 cfg.nmDays = selectedDays;
-                cfg.nmStartH = parseInt(document.getElementById('qe-nm-start-h').value);
-                cfg.nmStartM = parseInt(document.getElementById('qe-nm-start-m').value);
+                cfg.nmStartH = parseInt(document.getElementById('qe-nm-start-h').value, 10);
+                cfg.nmStartM = parseInt(document.getElementById('qe-nm-start-m').value, 10);
                 cfg.nmStartAmPm = document.getElementById('qe-nm-start-ampm').value;
 
-                cfg.nmEndH = parseInt(document.getElementById('qe-nm-end-h').value);
-                cfg.nmEndM = parseInt(document.getElementById('qe-nm-end-m').value);
+                cfg.nmEndH = parseInt(document.getElementById('qe-nm-end-h').value, 10);
+                cfg.nmEndM = parseInt(document.getElementById('qe-nm-end-m').value, 10);
                 cfg.nmEndAmPm = document.getElementById('qe-nm-end-ampm').value;
 
                 cfg.nmTime = `${cfg.nmStartH}:${formatMin(cfg.nmStartM)} ${cfg.nmStartAmPm} a ${cfg.nmEndH}:${formatMin(cfg.nmEndM)} ${cfg.nmEndAmPm}`;
@@ -1319,7 +1279,6 @@
 
             localStorage.setItem('lu_tank_config', JSON.stringify(cfg));
             renderPlanText();
-            actualizarCuentaRegresiva();
             quickEditPanel.classList.add('hidden');
 
             enviarComandoRemoto("lu/tank/set", { plan: cfg });
@@ -1332,117 +1291,27 @@
             }).catch(() => {});
         });
 
-        function toMinutes(h, m, ampm) {
-            let hour = parseInt(h);
-            if (ampm === 'PM' && hour < 12) hour += 12;
-            if (ampm === 'AM' && hour === 12) hour = 0;
-            return hour * 60 + parseInt(m);
-        }
+        function renderCalculosESP32() {
+            const timeEl = document.getElementById('dash-time');
+            const cdEl = document.getElementById('dash-countdown');
 
-        const nombresDias = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+            if (espTiempoLlenadoTexto !== null && espTiempoLlenadoTexto !== undefined) {
+                timeEl.textContent = String(espTiempoLlenadoTexto);
+            }
 
-        function actualizarCuentaRegresiva() {
-            const ahora = new Date();
-            const currentDayIndex = ahora.getDay();
-            const currentMins = ahora.getHours() * 60 + ahora.getMinutes();
-            const currentSecs = ahora.getSeconds();
-
-            let targetMins = 0;
-            let estadoActual = '';
-
-            if (cfg.model === 'presion') {
-                const restStart = toMinutes(cfg.restStartH, cfg.restStartM, cfg.restStartAmPm);
-                const restEnd = toMinutes(cfg.restEndH, cfg.restEndM, cfg.restEndAmPm);
-
-                let enDescanso = false;
-                if (restStart < restEnd) {
-                    enDescanso = (currentMins >= restStart && currentMins < restEnd);
-                } else {
-                    enDescanso = (currentMins >= restStart || currentMins < restEnd);
-                }
-
-                if (enDescanso) {
-                    estadoActual = '🌙 En Descanso. Trabajo en:';
-                    targetMins = restEnd;
-                } else {
-                    estadoActual = '⚡ En Trabajo. Descanso en:';
-                    targetMins = restStart;
-                }
-
-                let diffMins = targetMins - currentMins;
-                if (diffMins < 0) diffMins += 1440;
-
-                const remainingTotalSecs = (diffMins * 60) - currentSecs;
-                const rHours = Math.floor(remainingTotalSecs / 3600);
-                const rMins = Math.floor((remainingTotalSecs % 3600) / 60);
-                const rSecs = remainingTotalSecs % 60;
-
-                document.getElementById('dash-countdown').innerHTML = `${estadoActual} <strong>${rHours}h ${rMins}m ${rSecs}s</strong>`;
-
+            if (espCuentaRegresivaTexto !== null && espCuentaRegresivaTexto !== undefined) {
+                cdEl.innerHTML = String(espCuentaRegresivaTexto);
+            } else if (espCuentaRegresivaSeg !== null && espCuentaRegresivaSeg !== undefined) {
+                const totalSecs = Math.max(0, parseInt(espCuentaRegresivaSeg, 10) || 0);
+                const rDays = Math.floor(totalSecs / 86400);
+                const rHours = Math.floor((totalSecs % 86400) / 3600);
+                const rMins = Math.floor((totalSecs % 3600) / 60);
+                const rSecs = totalSecs % 60;
+                const prefijo = espPlanEstadoTexto ? `${espPlanEstadoTexto}: ` : '⏳ Próximo ciclo en: ';
+                const diasTxt = rDays > 0 ? `${rDays}d ` : '';
+                cdEl.innerHTML = `${prefijo}<strong>${diasTxt}${rHours}h ${rMins}m ${rSecs}s</strong>`;
             } else {
-                const nmStart = toMinutes(cfg.nmStartH || 8, cfg.nmStartM || 0, cfg.nmStartAmPm || 'AM');
-                const nmEnd = toMinutes(cfg.nmEndH || 5, cfg.nmEndM || 0, cfg.nmEndAmPm || 'PM');
-                const diasHabilitados = cfg.nmDays || [];
-                const hoyNombre = nombresDias[currentDayIndex];
-
-                let hoyTrabaja = diasHabilitados.includes(hoyNombre);
-                let enHorarioHoy = false;
-
-                if (hoyTrabaja) {
-                    if (nmStart < nmEnd) {
-                        enHorarioHoy = (currentMins >= nmStart && currentMins < nmEnd);
-                    } else {
-                        enHorarioHoy = (currentMins >= nmStart || currentMins < nmEnd);
-                    }
-                }
-
-                if (enHorarioHoy) {
-                    let diffMins = nmEnd - currentMins;
-                    if (diffMins < 0) diffMins += 1440;
-                    const remainingTotalSecs = (diffMins * 60) - currentSecs;
-                    const rHours = Math.floor(remainingTotalSecs / 3600);
-                    const rMins = Math.floor((remainingTotalSecs % 3600) / 60);
-                    const rSecs = remainingTotalSecs % 60;
-
-                    document.getElementById('dash-countdown').innerHTML = `⚡ <strong>Modo Normal Activo.</strong> Fin de ciclo en: <strong>${rHours}h ${rMins}m ${rSecs}s</strong>`;
-                } else {
-                    let diasFaltantes = 0;
-                    let targetMins = nmStart;
-                    let encontrado = false;
-
-                    for (let d = 0; d < 7; d++) {
-                        let checkIndex = (currentDayIndex + d) % 7;
-                        let checkNombre = nombresDias[checkIndex];
-                        if (diasHabilitados.includes(checkNombre)) {
-                            if (d === 0 && currentMins < nmStart) {
-                                diasFaltantes = 0;
-                                targetMins = nmStart;
-                                encontrado = true;
-                                break;
-                            } else if (d > 0) {
-                                diasFaltantes = d;
-                                targetMins = nmStart;
-                                encontrado = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (!encontrado) {
-                        document.getElementById('dash-countdown').innerHTML = `⏳ <strong>Ningún día configurado para operar.</strong>`;
-                        return;
-                    }
-
-                    let diffMins = (1440 - currentMins) + targetMins + (1440 * (diasFaltantes - 1));
-                    const remainingTotalSecs = (diffMins * 60) - currentSecs;
-                    const rDays = Math.floor(remainingTotalSecs / 86400);
-                    const rHours = Math.floor((remainingTotalSecs % 86400) / 3600);
-                    const rMins = Math.floor((remainingTotalSecs % 3600) / 60);
-                    const rSecs = remainingTotalSecs % 60;
-
-                    let textoDias = rDays > 0 ? `${rDays} días, ` : '';
-                    document.getElementById('dash-countdown').innerHTML = `⏳ <strong>Próximo ciclo NM en:</strong> ${textoDias}${rHours}h ${rMins}m ${rSecs}s`;
-                }
+                cdEl.textContent = '⏳ Esperando cálculo del ESP32...';
             }
         }
 
@@ -1465,8 +1334,22 @@
             const capacidadTotal = data.capacidad_total !== undefined ? Number(data.capacidad_total) : 488;
             const caudal = Number(data.caudal) || 0;
 
-            const faltante = Math.max(0, capacidadTotal - litros);
-            const tiempoMinutos = caudal > 0.2 ? Math.floor(faltante / caudal) : 0;
+            if (data.tiempo_llenado_texto !== undefined) {
+                espTiempoLlenadoTexto = data.tiempo_llenado_texto;
+            } else if (data.tiempo_llenado_min !== undefined) {
+                espTiempoLlenadoTexto = porcentaje >= 98 ? 'Lleno' : (caudal <= 0 ? '----' : `${Math.round(Number(data.tiempo_llenado_min))} min`);
+            }
+
+            if (data.cuenta_regresiva_texto !== undefined) {
+                espCuentaRegresivaTexto = data.cuenta_regresiva_texto;
+                espCuentaRegresivaSeg = null;
+            } else if (data.cuenta_regresiva_seg !== undefined) {
+                espCuentaRegresivaTexto = null;
+                espCuentaRegresivaSeg = Number(data.cuenta_regresiva_seg);
+            }
+            if (data.estado_plan_texto !== undefined) {
+                espPlanEstadoTexto = data.estado_plan_texto;
+            }
 
             const offsetVal = data.offset !== undefined ? Number(data.offset) : 20;
             const thVal = Number(data.th) || 190;
@@ -1475,7 +1358,8 @@
             document.getElementById('dash-percent').textContent = riesgoDesbordeActivo ? `${nivelReal.toFixed(1)}% (DESB)` : `${porcentaje.toFixed(1)}%`;
             document.getElementById('dash-liters').textContent = `${Math.round(litros)} / ${Math.round(capacidadTotal)} L`;
             document.getElementById('dash-flow').textContent = `${caudal.toFixed(1)} L/min`;
-            document.getElementById('dash-time').textContent = porcentaje >= 98 ? 'Lleno' : (caudal <= 0 ? '----' : `${tiempoMinutos} min`);
+
+            renderCalculosESP32();
 
             const offsetPct = Math.min(50, (offsetVal / thVal) * 100);
             document.getElementById('visual-offset').style.height = `${offsetPct}%`;
@@ -1562,6 +1446,19 @@
             }
         }
 
+        function aplicarTelemetriaESP32(data, desdeMQTT) {
+            if (!data) return;
+            fallaEcoActiva = (data.falla_eco === 1);
+            riesgoDesbordeActivo = (data.riesgo_desborde === 1 || Number(data.nivel) > 100);
+            if ((desdeMQTT || !client.isConnected()) && Date.now() >= bloqueoSyncHasta) {
+                manualPump1 = (data.pump1 === 1);
+                manualPump2 = (data.pump2 === 1);
+            }
+            actualizarEstadoRelesWeb();
+            sincronizarPlanDesdeESP32(data);
+            actualizarDashboardVisual(data);
+        }
+
         const btnPump1 = document.getElementById('btn-pump-1');
         const btnPump2 = document.getElementById('btn-pump-2');
         const btnPumpAll = document.getElementById('btn-pump-all');
@@ -1598,25 +1495,14 @@
         function fetchESP32Status() {
             fetch('/status', { cache: 'no-store' })
                 .then(res => res.json())
-                .then(data => {
-                    fallaEcoActiva = (data.falla_eco === 1);
-                    riesgoDesbordeActivo = (data.riesgo_desborde === 1 || Number(data.nivel) > 100);
-                    if (!client.isConnected() && Date.now() >= bloqueoSyncHasta) {
-                        manualPump1 = (data.pump1 === 1);
-                        manualPump2 = (data.pump2 === 1);
-                    }
-                    actualizarEstadoRelesWeb();
-                    sincronizarPlanDesdeESP32(data);
-                    actualizarDashboardVisual(data);
-                })
+                .then(data => aplicarTelemetriaESP32(data, false))
                 .catch(() => {});
         }
 
-        setInterval(actualizarCuentaRegresiva, 500);
         setInterval(fetchESP32Status, 1500);
 
         fetchESP32Status();
-        actualizarCuentaRegresiva();
+        renderCalculosESP32();
         actualizarEstadoRelesWeb();
 
         document.getElementById('btn-back').addEventListener('click', function() {
