@@ -545,21 +545,12 @@
         let tanqueVacioActivo = false;
 
         const UMBRAL_LLENO = 95;
-        const HISTERESIS_LLENO = 88;
         const UMBRAL_VACIO = 10;
-        const HISTERESIS_VACIO = 18;
-        const INTERVALO_REPETICION_ALERTA_MS = 8000;
 
         const CLAVE_ALERTAS_GUARDADAS = 'lu_alertas_aceptadas';
         let alertasAceptadas = localStorage.getItem(CLAVE_ALERTAS_GUARDADAS) === 'true';
-        let preguntaMostradaEnSesion = false;
-
-        let estadoNotif = {
-            llenoNotificado: false,
-            ultimaAlertaVacioMs: 0,
-            ultimaAlertaDesbordeMs: 0
-        };
         let audioCtx = null;
+        let swRegistration = null;
 
         function desbloquearAudioContext() {
             try {
@@ -576,16 +567,13 @@
             document.addEventListener(evtName, desbloquearAudioContext, { passive: true });
         });
 
-        let ultimaVozMs = 0;
         function anunciarPorVoz(texto) {
             try {
-                if (!('speechSynthesis' in window)) return;
-                const ahora = Date.now();
-                if (ahora - ultimaVozMs < 2000) return;
-                ultimaVozMs = ahora;
+                if (!('speechSynthesis' in window) || !texto) return;
                 if (window.speechSynthesis.paused) {
                     window.speechSynthesis.resume();
                 }
+                window.speechSynthesis.cancel();
                 const utter = new SpeechSynthesisUtterance(texto);
                 utter.lang = 'es-ES';
                 utter.rate = 1.05;
@@ -656,8 +644,6 @@
             } catch (e) {}
         }
 
-        let swRegistration = null;
-
         if ('serviceWorker' in navigator && window.isSecureContext) {
             const swCode = `
                 self.addEventListener('notificationclick', function(event) {
@@ -670,7 +656,7 @@
                                 }
                             }
                             if (clients.openWindow) {
-                                return clients.openWindow('./dashboard.html');
+                                return clients.openWindow('./dashboard_4.html');
                             }
                         })
                     );
@@ -725,14 +711,7 @@
                 data: { url: window.location.href }
             };
 
-            if (swRegistration && typeof swRegistration.showNotification === 'function') {
-                swRegistration.showNotification(titulo, opts).catch(() => {
-                    try {
-                        const n = new Notification(titulo, opts);
-                        n.onclick = function() { window.focus(); this.close(); };
-                    } catch (e) {}
-                });
-            } else {
+            const mostrarDirecta = () => {
                 try {
                     const n = new Notification(titulo, opts);
                     n.onclick = function() {
@@ -740,6 +719,21 @@
                         this.close();
                     };
                 } catch (e) {}
+            };
+
+            if ('serviceWorker' in navigator && window.isSecureContext) {
+                const regPromise = swRegistration ? Promise.resolve(swRegistration) : navigator.serviceWorker.ready;
+                regPromise.then(reg => {
+                    swRegistration = reg;
+                    if (reg && typeof reg.showNotification === 'function') {
+                        return reg.showNotification(titulo, opts);
+                    }
+                    mostrarDirecta();
+                }).catch(() => {
+                    mostrarDirecta();
+                });
+            } else {
+                mostrarDirecta();
             }
         }
 
@@ -750,57 +744,41 @@
                 return;
             }
 
-            const ahora = Date.now();
             const litrosRedondeados = Math.round(litros);
             const capRedondeada = Math.round(capacidadTotal);
 
-            // Alerta de desborde: suena cada vez que se cumple el valor (respetando intervalo mínimo)
             if (riesgoDesbordeActivo) {
-                if (ahora - estadoNotif.ultimaAlertaDesbordeMs >= INTERVALO_REPETICION_ALERTA_MS) {
-                    estadoNotif.ultimaAlertaDesbordeMs = ahora;
-                    dispararNotificacionSistema(
-                        'lu-desborde',
-                        '⚠️ ALERTA: POSIBLE DESBORDAMIENTO',
-                        `Alerta de desborde: nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L). Bombas bloqueadas.`,
-                        'desborde',
-                        'Alerta. Posible desborde en el tanque.'
-                    );
-                }
+                dispararNotificacionSistema(
+                    'lu-desborde',
+                    '⚠️ ALERTA: POSIBLE DESBORDAMIENTO',
+                    `Alerta de desborde: nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L). Bombas bloqueadas.`,
+                    'desborde',
+                    'Alerta. Posible desborde en el tanque.'
+                );
             }
 
-            // Tanque lleno al 95%
             if (!riesgoDesbordeActivo && nivelReal >= UMBRAL_LLENO) {
                 tanqueLlenoActivo = true;
-                if (!estadoNotif.llenoNotificado) {
-                    estadoNotif.llenoNotificado = true;
-                    dispararNotificacionSistema(
-                        'lu-lleno',
-                        '✅ TANQUE LLENO (95%)',
-                        `Tanque lleno al ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
-                        'lleno',
-                        'Aviso. Tanque lleno al noventa y cinco por ciento.'
-                    );
-                }
-            } else if (nivelReal < HISTERESIS_LLENO) {
-                tanqueLlenoActivo = false;
-                estadoNotif.llenoNotificado = false;
-            } else if (nivelReal < UMBRAL_LLENO) {
+                dispararNotificacionSistema(
+                    'lu-lleno',
+                    '✅ TANQUE LLENO (95%)',
+                    `Tanque lleno al ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
+                    'lleno',
+                    'Aviso. Tanque lleno al noventa y cinco por ciento.'
+                );
+            } else {
                 tanqueLlenoActivo = false;
             }
 
-            // Alerta de tanque vacío (<= 10%): suena cada vez que se cumple el valor
             if (nivelReal <= UMBRAL_VACIO) {
                 tanqueVacioActivo = true;
-                if (ahora - estadoNotif.ultimaAlertaVacioMs >= INTERVALO_REPETICION_ALERTA_MS) {
-                    estadoNotif.ultimaAlertaVacioMs = ahora;
-                    dispararNotificacionSistema(
-                        'lu-vacio',
-                        '🪫 ALERTA: TANQUE VACÍO',
-                        `Alerta de tanque vacío: nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
-                        'vacio',
-                        'Alerta. Tanque vacío.'
-                    );
-                }
+                dispararNotificacionSistema(
+                    'lu-vacio',
+                    '🪫 ALERTA: TANQUE VACÍO',
+                    `Alerta de tanque vacío: nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
+                    'vacio',
+                    'Alerta. Tanque vacío.'
+                );
             } else {
                 tanqueVacioActivo = false;
             }
@@ -848,6 +826,7 @@
                 actualizarBotonNotificaciones();
                 actualizarBannerPreguntaAlertas();
                 document.getElementById('alert-toast').classList.remove('active');
+                mostrarAvisoEstadoPermiso('Alertas activadas', `Quedó guardado que deseas recibir alertas en ${origenSitio}.`, 'success');
                 if (onResult) onResult(true);
                 return;
             }
@@ -890,24 +869,6 @@
             }
         }
 
-        function iniciarPreguntaAlertasAlEntrar() {
-            actualizarBotonNotificaciones();
-            actualizarBannerPreguntaAlertas();
-            if (preguntaMostradaEnSesion) return;
-            if (alertasAceptadas || ('Notification' in window && Notification.permission === 'granted')) return;
-            preguntaMostradaEnSesion = true;
-
-            setTimeout(() => {
-                if (alertasAceptadas || ('Notification' in window && Notification.permission === 'granted')) return;
-                const deseaAlertas = confirm("¿Quieres recibir alertas en este dispositivo cuando el tanque esté lleno (95%), vacío o haya riesgo de desborde?");
-                if (deseaAlertas) {
-                    preguntarYGuardarAlertas();
-                } else {
-                    mostrarAvisoEstadoPermiso('Alertas pendientes', 'Puedes activarlas cuando quieras desde el banner o el botón superior.', 'info');
-                }
-            }, 300);
-        }
-
         document.getElementById('btn-perm-phone').addEventListener('click', function() {
             preguntarYGuardarAlertas();
         });
@@ -916,7 +877,8 @@
             preguntarYGuardarAlertas();
         });
 
-        iniciarPreguntaAlertasAlEntrar();
+        actualizarBotonNotificaciones();
+        actualizarBannerPreguntaAlertas();
 
         client.onConnectionLost = function(responseObject) {
             if (responseObject.errorCode !== 0) {
