@@ -335,9 +335,89 @@
         }
         .btn-secondary:hover { color: var(--text-color); border-color: var(--text-color); }
         .footer-note { text-align: center; margin-top: 12px; font-size: 0.75rem; color: var(--text-muted); }
+
+        .push-banner {
+            position: fixed;
+            top: 14px;
+            left: 50%;
+            transform: translate(-50%, -140%);
+            width: calc(100% - 28px);
+            max-width: 420px;
+            background: rgba(15, 23, 42, 0.96);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--accent-color);
+            border-left: 4px solid var(--accent-color);
+            border-radius: 14px;
+            padding: 12px 14px;
+            box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+            z-index: 9999;
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+            opacity: 0;
+        }
+        .push-banner.show {
+            transform: translate(-50%, 0);
+            opacity: 1;
+        }
+        .push-banner.danger { border-color: var(--danger-color); border-left-color: var(--danger-color); }
+        .push-banner.success { border-color: var(--success-color); border-left-color: var(--success-color); }
+        .push-banner.warning { border-color: var(--warning-color); border-left-color: var(--warning-color); }
+        .push-badge {
+            font-size: 1.15rem;
+            line-height: 1.1;
+            margin-top: 1px;
+        }
+        .push-body-wrap { flex: 1; min-width: 0; }
+        .push-top-line {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            margin-bottom: 2px;
+        }
+        .push-title {
+            font-size: 0.86rem;
+            font-weight: 800;
+            color: var(--text-color);
+            margin-bottom: 2px;
+        }
+        .push-text {
+            font-size: 0.8rem;
+            color: #cbd5e1;
+            line-height: 1.32;
+            word-wrap: break-word;
+        }
+        .push-close {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+            font-weight: bold;
+            cursor: pointer;
+            padding: 0 2px;
+            line-height: 1;
+        }
+        .push-close:hover { color: var(--text-color); }
     </style>
 </head>
 <body>
+
+    <div id="push-banner" class="push-banner" role="alert" aria-live="assertive">
+        <div id="push-badge" class="push-badge">🔔</div>
+        <div class="push-body-wrap">
+            <div class="push-top-line">
+                <span>L&amp;U Monitor • Mensaje de alerta</span>
+                <span id="push-time">ahora</span>
+            </div>
+            <div id="push-title" class="push-title">Alerta del sistema</div>
+            <div id="push-text" class="push-text">--</div>
+        </div>
+        <button type="button" id="push-close" class="push-close" aria-label="Cerrar">✕</button>
+    </div>
 
     <div class="container">
         <div class="card">
@@ -358,6 +438,10 @@
             </div>
             <div id="alert-empty" class="alert-banner alert-warning">
                 TANQUE VACÍO (&le;10%) — Nivel bajo detectado en el estanque.
+            </div>
+            <div id="perm-phone-banner" class="alert-banner alert-warning" style="display:none; justify-content:space-between; align-items:center; gap:8px;">
+                <span id="perm-phone-text">Permiso de notificaciones del teléfono pendiente para este sitio.</span>
+                <button type="button" id="btn-perm-phone" class="btn-edit-inline" style="flex-shrink:0;">Pedir permiso</button>
             </div>
             <div id="alert-toast" class="alert-banner alert-info" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                 <span id="alert-toast-text">Centro de alertas listo.</span>
@@ -607,39 +691,128 @@
             } catch (e) {}
         }
 
+        let swRegistration = null;
+        let bannerTimeout = null;
+
+        if ('serviceWorker' in navigator && window.isSecureContext) {
+            const swCode = `
+                self.addEventListener('notificationclick', function(event) {
+                    event.notification.close();
+                    event.waitUntil(
+                        clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(clientList) {
+                            for (let i = 0; i < clientList.length; i++) {
+                                if ('focus' in clientList[i]) {
+                                    return clientList[i].focus();
+                                }
+                            }
+                            if (clients.openWindow) {
+                                return clients.openWindow('./dashboard.html');
+                            }
+                        })
+                    );
+                });
+            `;
+            try {
+                const blob = new Blob([swCode], { type: 'application/javascript' });
+                const swUrl = URL.createObjectURL(blob);
+                navigator.serviceWorker.register(swUrl).then(reg => {
+                    swRegistration = reg;
+                }).catch(() => {});
+            } catch (e) {}
+        }
+
+        function vibrarDispositivo(tipoSonido) {
+            try {
+                if ('vibrate' in navigator) {
+                    if (tipoSonido === 'desborde') navigator.vibrate([250, 120, 250, 120, 350]);
+                    else navigator.vibrate([180, 90, 180]);
+                }
+            } catch (e) {}
+        }
+
         function mostrarAvisoEnPagina(titulo, cuerpo, tipoSonido) {
             const toast = document.getElementById('alert-toast');
             const toastText = document.getElementById('alert-toast-text');
             toast.classList.remove('alert-info', 'alert-danger', 'alert-warning', 'alert-success');
-            if (tipoSonido === 'desborde') toast.classList.add('alert-danger');
-            else if (tipoSonido === 'lleno') toast.classList.add('alert-success');
-            else if (tipoSonido === 'vacio') toast.classList.add('alert-warning');
-            else toast.classList.add('alert-info');
+
+            const banner = document.getElementById('push-banner');
+            const badge = document.getElementById('push-badge');
+            const pTitle = document.getElementById('push-title');
+            const pText = document.getElementById('push-text');
+            const pTime = document.getElementById('push-time');
+
+            banner.classList.remove('danger', 'success', 'warning');
+
+            if (tipoSonido === 'desborde') {
+                toast.classList.add('alert-danger');
+                banner.classList.add('danger');
+                badge.textContent = '🚨';
+            } else if (tipoSonido === 'lleno') {
+                toast.classList.add('alert-success');
+                banner.classList.add('success');
+                badge.textContent = '✅';
+            } else if (tipoSonido === 'vacio') {
+                toast.classList.add('alert-warning');
+                banner.classList.add('warning');
+                badge.textContent = '🪫';
+            } else {
+                toast.classList.add('alert-info');
+                badge.textContent = '🔔';
+            }
 
             toastText.innerHTML = `<strong>${titulo}:</strong> ${cuerpo}`;
             toast.classList.add('active');
+
+            const now = new Date();
+            pTime.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            pTitle.textContent = titulo;
+            pText.textContent = cuerpo;
+            banner.classList.add('show');
+
+            if (bannerTimeout) clearTimeout(bannerTimeout);
+            bannerTimeout = setTimeout(() => {
+                banner.classList.remove('show');
+            }, tipoSonido === 'desborde' ? 9000 : 6000);
         }
+
+        document.getElementById('push-close').addEventListener('click', function() {
+            document.getElementById('push-banner').classList.remove('show');
+        });
 
         function dispararNotificacionSistema(tag, titulo, cuerpo, tipoSonido) {
             mostrarAvisoEnPagina(titulo, cuerpo, tipoSonido);
             reproducirAlertaSonora(tipoSonido);
+            vibrarDispositivo(tipoSonido);
 
             if (!notifHabilitadas || !('Notification' in window)) return;
             if (Notification.permission !== 'granted') return;
 
-            try {
-                const n = new Notification(titulo, {
-                    body: cuerpo,
-                    tag: tag,
-                    renotify: true,
-                    requireInteraction: tipoSonido === 'desborde'
+            const opts = {
+                body: cuerpo,
+                tag: tag,
+                renotify: true,
+                requireInteraction: tipoSonido === 'desborde',
+                vibrate: tipoSonido === 'desborde' ? [250, 120, 250] : [180, 90, 180],
+                data: { url: window.location.href }
+            };
+
+            if (swRegistration && typeof swRegistration.showNotification === 'function') {
+                swRegistration.showNotification(titulo, opts).catch(() => {
+                    try {
+                        const n = new Notification(titulo, opts);
+                        n.onclick = function() { window.focus(); this.close(); };
+                    } catch (e) {}
                 });
-                n.onclick = function() {
-                    window.focus();
-                    this.close();
-                };
-            } catch (e) {
-                console.warn("Error enviando Notification:", e);
+            } else {
+                try {
+                    const n = new Notification(titulo, opts);
+                    n.onclick = function() {
+                        window.focus();
+                        this.close();
+                    };
+                } catch (e) {
+                    console.warn("Error enviando Notification:", e);
+                }
             }
         }
 
@@ -706,39 +879,118 @@
             }
         }
 
+        let intentoAutoPermisoHecho = false;
+
+        function actualizarBannerPermisoTelefono() {
+            const banner = document.getElementById('perm-phone-banner');
+            const texto = document.getElementById('perm-phone-text');
+            const btn = document.getElementById('btn-perm-phone');
+            const origenSitio = window.location.origin || window.location.href;
+
+            if (!('Notification' in window)) {
+                banner.style.display = 'none';
+                return;
+            }
+
+            if (Notification.permission === 'default') {
+                texto.textContent = `Toca "Pedir permiso" para habilitar alertas del teléfono en ${origenSitio}.`;
+                btn.textContent = 'Pedir permiso';
+                banner.style.display = 'flex';
+            } else if (Notification.permission === 'denied') {
+                texto.textContent = `Permiso bloqueado en ${origenSitio}. Ábrelo desde los ajustes del navegador/sitio en tu teléfono.`;
+                btn.textContent = 'Revisar';
+                banner.style.display = 'flex';
+            } else {
+                banner.style.display = 'none';
+            }
+        }
+
         function solicitarPermisoSitioActual(onResult) {
             const origenSitio = window.location.origin || window.location.href;
             if (!('Notification' in window)) {
+                actualizarBannerPermisoTelefono();
                 mostrarAvisoEnPagina('Sin soporte', `Este navegador no soporta notificaciones para ${origenSitio}.`, 'warning');
                 if (onResult) onResult(false);
                 return;
             }
             if (Notification.permission === 'denied') {
                 actualizarBotonNotificaciones();
-                mostrarAvisoEnPagina('Bloqueado en este sitio', `Las notificaciones para ${origenSitio} están bloqueadas. Habilítalas en el icono de sitio/candado de este dominio.`, 'warning');
+        actualizarBannerPermisoTelefono();
+                actualizarBannerPermisoTelefono();
+                mostrarAvisoEnPagina('Bloqueado en este sitio', `Las notificaciones para ${origenSitio} están bloqueadas. Habilítalas en el icono de sitio/candado o en Ajustes del navegador del teléfono.`, 'warning');
                 if (onResult) onResult(false);
                 return;
             }
             if (Notification.permission === 'granted') {
+                notifHabilitadas = true;
+                localStorage.setItem('lu_notif_enabled', 'true');
                 actualizarBotonNotificaciones();
+                actualizarBannerPermisoTelefono();
                 if (onResult) onResult(true);
                 return;
             }
 
-            Notification.requestPermission().then(permiso => {
-                const concedido = (permiso === 'granted');
-                notifHabilitadas = concedido;
-                localStorage.setItem('lu_notif_enabled', String(notifHabilitadas));
-                actualizarBotonNotificaciones();
-                if (!concedido) {
-                    mostrarAvisoEnPagina('Permiso no concedido', `No se autorizaron notificaciones para ${origenSitio}.`, 'warning');
+            try {
+                const req = Notification.requestPermission();
+                if (req && typeof req.then === 'function') {
+                    req.then(permiso => {
+                        const concedido = (permiso === 'granted');
+                        notifHabilitadas = concedido;
+                        localStorage.setItem('lu_notif_enabled', String(notifHabilitadas));
+                        actualizarBotonNotificaciones();
+                        actualizarBannerPermisoTelefono();
+                        if (!concedido) {
+                            mostrarAvisoEnPagina('Permiso no concedido', `No se autorizaron notificaciones para ${origenSitio}.`, 'warning');
+                        }
+                        if (onResult) onResult(concedido);
+                    }).catch(() => {
+                        actualizarBotonNotificaciones();
+                        actualizarBannerPermisoTelefono();
+                        if (onResult) onResult(false);
+                    });
+                } else {
+                    actualizarBotonNotificaciones();
+                    actualizarBannerPermisoTelefono();
+                    if (onResult) onResult(Notification.permission === 'granted');
                 }
-                if (onResult) onResult(concedido);
-            }).catch(() => {
+            } catch (e) {
                 actualizarBotonNotificaciones();
+                actualizarBannerPermisoTelefono();
                 if (onResult) onResult(false);
-            });
+            }
         }
+
+        document.getElementById('btn-perm-phone').addEventListener('click', function() {
+            const origenSitio = window.location.origin || window.location.href;
+            solicitarPermisoSitioActual(function(concedido) {
+                if (concedido) {
+                    dispararNotificacionSistema('lu-test', 'Permiso concedido en teléfono', `Alertas activadas para ${origenSitio}.`, 'lleno');
+                }
+            });
+        });
+
+        // En móviles, los navegadores exigen un gesto del usuario para mostrar el cuadro de permiso:
+        // al primer toque o clic en cualquier control de la página, si está en 'default', pide el permiso automáticamente una vez.
+        document.addEventListener('pointerdown', function(ev) {
+            if (intentoAutoPermisoHecho) return;
+            if (!('Notification' in window)) return;
+            if (Notification.permission !== 'default') {
+                intentoAutoPermisoHecho = true;
+                actualizarBannerPermisoTelefono();
+                return;
+            }
+            if (ev.target && (ev.target.id === 'btn-perm-phone' || ev.target.id === 'btn-notif' || ev.target.id === 'btn-test-notif')) {
+                intentoAutoPermisoHecho = true;
+                return;
+            }
+            intentoAutoPermisoHecho = true;
+            solicitarPermisoSitioActual(function(concedido) {
+                if (concedido) {
+                    const origenSitio = window.location.origin || window.location.href;
+                    mostrarAvisoEnPagina('Permiso concedido', `Notificaciones habilitadas para ${origenSitio}.`, 'lleno');
+                }
+            });
+        }, { passive: true });
 
         document.getElementById('btn-notif').addEventListener('click', function() {
             const origenSitio = window.location.origin || window.location.href;
