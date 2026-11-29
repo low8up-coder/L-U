@@ -359,6 +359,10 @@
             <div id="alert-empty" class="alert-banner alert-warning">
                 TANQUE VACÍO (&le;10%) — Nivel bajo detectado en el estanque.
             </div>
+            <div id="alert-toast" class="alert-banner alert-info" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <span id="alert-toast-text">Centro de alertas listo.</span>
+                <button type="button" id="btn-test-notif" class="btn-edit-inline" style="flex-shrink:0;">Probar</button>
+            </div>
 
             <div class="tank-visual">
                 <div class="offset-zone" id="visual-offset" style="height: 10%;">Zona Muerta (Offset)</div>
@@ -603,7 +607,21 @@
             } catch (e) {}
         }
 
+        function mostrarAvisoEnPagina(titulo, cuerpo, tipoSonido) {
+            const toast = document.getElementById('alert-toast');
+            const toastText = document.getElementById('alert-toast-text');
+            toast.classList.remove('alert-info', 'alert-danger', 'alert-warning', 'alert-success');
+            if (tipoSonido === 'desborde') toast.classList.add('alert-danger');
+            else if (tipoSonido === 'lleno') toast.classList.add('alert-success');
+            else if (tipoSonido === 'vacio') toast.classList.add('alert-warning');
+            else toast.classList.add('alert-info');
+
+            toastText.innerHTML = `<strong>${titulo}:</strong> ${cuerpo}`;
+            toast.classList.add('active');
+        }
+
         function dispararNotificacionSistema(tag, titulo, cuerpo, tipoSonido) {
+            mostrarAvisoEnPagina(titulo, cuerpo, tipoSonido);
             reproducirAlertaSonora(tipoSonido);
 
             if (!notifHabilitadas || !('Notification' in window)) return;
@@ -688,27 +706,50 @@
             }
         }
 
-        document.getElementById('btn-notif').addEventListener('click', function() {
+        function solicitarPermisoSitioActual(onResult) {
+            const origenSitio = window.location.origin || window.location.href;
             if (!('Notification' in window)) {
-                alert('Tu navegador no soporta notificaciones del sistema.');
+                mostrarAvisoEnPagina('Sin soporte', `Este navegador no soporta notificaciones para ${origenSitio}.`, 'warning');
+                if (onResult) onResult(false);
                 return;
             }
             if (Notification.permission === 'denied') {
-                alert('Las notificaciones están bloqueadas en la configuración del navegador para este sitio.');
+                actualizarBotonNotificaciones();
+                mostrarAvisoEnPagina('Bloqueado en este sitio', `Las notificaciones para ${origenSitio} están bloqueadas. Habilítalas en el icono de sitio/candado de este dominio.`, 'warning');
+                if (onResult) onResult(false);
+                return;
+            }
+            if (Notification.permission === 'granted') {
+                actualizarBotonNotificaciones();
+                if (onResult) onResult(true);
                 return;
             }
 
+            Notification.requestPermission().then(permiso => {
+                const concedido = (permiso === 'granted');
+                notifHabilitadas = concedido;
+                localStorage.setItem('lu_notif_enabled', String(notifHabilitadas));
+                actualizarBotonNotificaciones();
+                if (!concedido) {
+                    mostrarAvisoEnPagina('Permiso no concedido', `No se autorizaron notificaciones para ${origenSitio}.`, 'warning');
+                }
+                if (onResult) onResult(concedido);
+            }).catch(() => {
+                actualizarBotonNotificaciones();
+                if (onResult) onResult(false);
+            });
+        }
+
+        document.getElementById('btn-notif').addEventListener('click', function() {
+            const origenSitio = window.location.origin || window.location.href;
+            if (!('Notification' in window)) {
+                mostrarAvisoEnPagina('Sin soporte', `Este navegador no soporta notificaciones para ${origenSitio}.`, 'warning');
+                return;
+            }
             if (Notification.permission !== 'granted') {
-                Notification.requestPermission().then(permiso => {
-                    notifHabilitadas = (permiso === 'granted');
-                    localStorage.setItem('lu_notif_enabled', String(notifHabilitadas));
-                    actualizarBotonNotificaciones();
-                    if (notifHabilitadas) {
-                        reproducirAlertaSonora('lleno');
-                        new Notification('L&U Monitor', {
-                            body: 'Notificaciones activadas para Tanque Lleno, Tanque Vacío y Riesgo de Desbordamiento.',
-                            tag: 'lu-test'
-                        });
+                solicitarPermisoSitioActual(function(concedido) {
+                    if (concedido) {
+                        dispararNotificacionSistema('lu-test', 'Notificaciones activadas', `Solo para este sitio (${origenSitio}): Tanque Lleno, Vacío y Desbordamiento.`, 'lleno');
                     }
                 });
             } else {
@@ -716,9 +757,20 @@
                 localStorage.setItem('lu_notif_enabled', String(notifHabilitadas));
                 actualizarBotonNotificaciones();
                 if (notifHabilitadas) {
-                    reproducirAlertaSonora('lleno');
+                    dispararNotificacionSistema('lu-test', 'Notificaciones activadas', `Solo para este sitio (${origenSitio}): Tanque Lleno, Vacío y Desbordamiento.`, 'lleno');
+                } else {
+                    mostrarAvisoEnPagina('Alertas silenciadas', `Notificaciones pausadas para ${origenSitio}.`, 'info');
                 }
             }
+        });
+
+        document.getElementById('btn-test-notif').addEventListener('click', function() {
+            const origenSitio = window.location.origin || window.location.href;
+            solicitarPermisoSitioActual(function(concedido) {
+                if (concedido || notifHabilitadas) {
+                    dispararNotificacionSistema('lu-test', 'Prueba de alerta', `Alerta de prueba para ${origenSitio}.`, 'lleno');
+                }
+            });
         });
 
         actualizarBotonNotificaciones();
