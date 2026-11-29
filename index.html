@@ -178,7 +178,7 @@
                         </div>
                     </div>
 
-                    <label style="font-size: 0.75rem; color: var(--success-color); margin-bottom: 4px; font-weight: bold;">⚡ HORARIO DE TRABAJO (Definido por ESP32)</label>
+                    <label style="font-size: 0.75rem; color: var(--success-color); margin-bottom: 4px; font-weight: bold;">⚡ HORARIO DE TRABAJO (Calculado Automáticamente)</label>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;">
                         <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
                             <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">INICIO TRABAJO</span>
@@ -193,7 +193,7 @@
                             <div style="display: flex; gap: 2px;">
                                 <select id="work-end-h" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"></select>
                                 <select id="work-end-m" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"></select>
-                                <select id="work-end-ampm" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"><option value="AM">AM</option><option value="PM" selected>PM</option></select>
+                                <select id="work-end-ampm" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"><option value="AM" selected>AM</option><option value="PM" selected>PM</option></select>
                             </div>
                         </div>
                     </div>
@@ -297,11 +297,11 @@
                     <input type="number" step="0.01" min="0" id="offset" value="20.0" required>
                 </div>
 
-                <button type="submit" id="btn-save-cfg" class="btn-submit">Guardar y Abrir Dashboard</button>
+                <button type="submit" id="btn-save-cfg" class="btn-submit">Guardar y Abrir Dashboard </button>
             </form>
 
             <button type="button" class="btn-secondary" onclick="window.location.href='wifi.html'">
-                📡 Ir a Gestión de Red
+                📡 Ir a Gestión de Red 
             </button>
         </div>
         <div class="footer-note">L&amp;U Engineering</div>
@@ -313,22 +313,20 @@
         const mqtt_user = "Admin";
         const mqtt_pass = "Admin";
         let clientId = "WebClient_Cfg_" + Math.random().toString(16).substring(2, 8);
-        let client = null;
+        let client = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", clientId);
 
-        if (typeof Paho !== 'undefined' && Paho.MQTT) {
-            client = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", clientId);
-            client.onConnectionLost = function() {};
-            try {
-                client.connect({
-                    timeout: 2,
-                    useSSL: true,
-                    userName: mqtt_user,
-                    password: mqtt_pass,
-                    onSuccess: function() {},
-                    onFailure: function() {}
-                });
-            } catch (e) {}
-        }
+        client.onConnectionLost = function(responseObject) {
+            if (responseObject.errorCode !== 0) console.log("MQTT Conexión perdida");
+        };
+
+        client.connect({
+            timeout: 3,
+            useSSL: true,
+            userName: mqtt_user,
+            password: mqtt_pass,
+            onSuccess: function() { console.log("MQTT Conectado en Index"); },
+            onFailure: function() { console.log("Fallo MQTT en Index"); }
+        });
 
         function formatMin(m) {
             return String(m).padStart(2, '0');
@@ -337,7 +335,6 @@
         function poblarSelectoresHoraMinuto() {
             ['rest-start-h', 'rest-end-h', 'work-start-h', 'work-end-h', 'nm-start-h', 'nm-end-h'].forEach(id => {
                 const sel = document.getElementById(id);
-                if (!sel) return;
                 sel.innerHTML = '';
                 for (let h = 1; h <= 12; h++) {
                     const opt = document.createElement('option');
@@ -349,7 +346,6 @@
 
             ['rest-start-m', 'rest-end-m', 'work-start-m', 'work-end-m', 'nm-start-m', 'nm-end-m', 'pump-alternate-minutes'].forEach(id => {
                 const sel = document.getElementById(id);
-                if (!sel) return;
                 sel.innerHTML = '';
                 for (let m = 0; m < 60; m++) {
                     const val = formatMin(m);
@@ -384,13 +380,21 @@
         const blockCono = document.getElementById('block-cono');
 
         function sincronizarHorarios() {
-            document.getElementById('work-start-h').value = document.getElementById('rest-end-h').value;
-            document.getElementById('work-start-m').value = document.getElementById('rest-end-m').value;
-            document.getElementById('work-start-ampm').value = document.getElementById('rest-end-ampm').value;
+            const restEndH = document.getElementById('rest-end-h').value;
+            const restEndM = document.getElementById('rest-end-m').value;
+            const restEndAmPm = document.getElementById('rest-end-ampm').value;
 
-            document.getElementById('work-end-h').value = document.getElementById('rest-start-h').value;
-            document.getElementById('work-end-m').value = document.getElementById('rest-start-m').value;
-            document.getElementById('work-end-ampm').value = document.getElementById('rest-start-ampm').value;
+            const restStartH = document.getElementById('rest-start-h').value;
+            const restStartM = document.getElementById('rest-start-m').value;
+            const restStartAmPm = document.getElementById('rest-start-ampm').value;
+
+            document.getElementById('work-start-h').value = restEndH;
+            document.getElementById('work-start-m').value = restEndM;
+            document.getElementById('work-start-ampm').value = restEndAmPm;
+
+            document.getElementById('work-end-h').value = restStartH;
+            document.getElementById('work-end-m').value = restStartM;
+            document.getElementById('work-end-ampm').value = restStartAmPm;
         }
 
         ['rest-start-h', 'rest-start-m', 'rest-start-ampm', 'rest-end-h', 'rest-end-m', 'rest-end-ampm'].forEach(id => {
@@ -465,109 +469,110 @@
                 }
             });
 
-        function irAlDashboard() {
-            window.location.href = 'dashboard.html';
-        }
-
         document.getElementById('config-form').addEventListener('submit', function(e) {
             e.preventDefault();
 
-            try {
-                const th = parseFloat(document.getElementById('th').value) || 190.0;
-                const offset = parseFloat(document.getElementById('offset').value) || 0.0;
+            const th = parseFloat(document.getElementById('th').value);
+            const offset = parseFloat(document.getElementById('offset').value);
 
-                if (offset >= th) {
-                    alert('Error: El Offset (zona muerta) debe ser menor que la Altura Total del estanque.');
-                    return;
-                }
+            if (offset >= th) {
+                alert('Error: El Offset (zona muerta) debe ser menor que la Altura Total del estanque.');
+                return;
+            }
 
-                const altHours = parseInt(document.getElementById('pump-alternate-hours').value, 10);
-                const altMins = parseInt(document.getElementById('pump-alternate-minutes').value, 10);
-                if (modelSelect.value === 'presion' && (isNaN(altHours) || altHours < 0 || isNaN(altMins) || altMins < 0 || (altHours === 0 && altMins === 0))) {
-                    alert('Introduce un lapso válido de alternancia (mínimo 1 minuto).');
-                    return;
-                }
+            const altHours = parseInt(document.getElementById('pump-alternate-hours').value, 10);
+            const altMins = parseInt(document.getElementById('pump-alternate-minutes').value, 10);
+            if (modelSelect.value === 'presion' && (isNaN(altHours) || altHours < 0 || isNaN(altMins) || altMins < 0 || (altHours === 0 && altMins === 0))) {
+                alert('Introduce un lapso válido de alternancia (mínimo 1 minuto).');
+                return;
+            }
 
-                const selectedDays = [];
-                document.querySelectorAll('input[name="nm-days"]:checked').forEach(cb => {
-                    selectedDays.push(cb.value);
-                });
+            const selectedDays = [];
+            document.querySelectorAll('input[name="nm-days"]:checked').forEach(cb => {
+                selectedDays.push(cb.value);
+            });
 
-                if (modelSelect.value === 'nm' && selectedDays.length === 0) {
-                    alert('Por favor selecciona al menos un día para el Modo Normal (NM).');
-                    return;
-                }
+            if (modelSelect.value === 'nm' && selectedDays.length === 0) {
+                alert('Por favor selecciona al menos un día para el Modo Normal (NM).');
+                return;
+            }
 
-                const tankType = tankSelect.value;
-                const safeAltHours = isNaN(altHours) ? 6 : altHours;
-                const safeAltMins = isNaN(altMins) ? 0 : altMins;
+            const tankType = tankSelect.value;
+            let rCil = 0, lCuad = 0, aRect = 0, lRect = 0, rInf = 0, rSup = 0;
 
-                const configData = {
-                    model: modelSelect.value,
-                    restStartH: parseInt(document.getElementById('rest-start-h').value, 10),
-                    restStartM: parseInt(document.getElementById('rest-start-m').value, 10),
-                    restStartAmPm: document.getElementById('rest-start-ampm').value,
-                    restEndH: parseInt(document.getElementById('rest-end-h').value, 10),
-                    restEndM: parseInt(document.getElementById('rest-end-m').value, 10),
-                    restEndAmPm: document.getElementById('rest-end-ampm').value,
-                    workStartH: parseInt(document.getElementById('work-start-h').value, 10),
-                    workStartM: parseInt(document.getElementById('work-start-m').value, 10),
-                    workStartAmPm: document.getElementById('work-start-ampm').value,
-                    workEndH: parseInt(document.getElementById('work-end-h').value, 10),
-                    workEndM: parseInt(document.getElementById('work-end-m').value, 10),
-                    workEndAmPm: document.getElementById('work-end-ampm').value,
-                    restTime: `${document.getElementById('rest-start-h').value}:${document.getElementById('rest-start-m').value} ${document.getElementById('rest-start-ampm').value} a ${document.getElementById('rest-end-h').value}:${document.getElementById('rest-end-m').value} ${document.getElementById('rest-end-ampm').value}`,
-                    workTime: `${document.getElementById('work-start-h').value}:${document.getElementById('work-start-m').value} ${document.getElementById('work-start-ampm').value} a ${document.getElementById('work-end-h').value}:${document.getElementById('work-end-m').value} ${document.getElementById('work-end-ampm').value}`,
-                    pumpAlternateHours: safeAltHours,
-                    pumpAlternateMinutes: safeAltMins,
-                    pumpAlternateIntervalMins: (safeAltHours * 60) + safeAltMins,
-                    nmDays: selectedDays,
-                    nmStartH: parseInt(document.getElementById('nm-start-h').value, 10),
-                    nmStartM: parseInt(document.getElementById('nm-start-m').value, 10),
-                    nmStartAmPm: document.getElementById('nm-start-ampm').value,
-                    nmEndH: parseInt(document.getElementById('nm-end-h').value, 10),
-                    nmEndM: parseInt(document.getElementById('nm-end-m').value, 10),
-                    nmEndAmPm: document.getElementById('nm-end-ampm').value,
-                    nmTime: `${document.getElementById('nm-start-h').value}:${document.getElementById('nm-start-m').value} ${document.getElementById('nm-start-ampm').value} a ${document.getElementById('nm-end-h').value}:${document.getElementById('nm-end-m').value} ${document.getElementById('nm-end-ampm').value}`,
-                    tank: tankType,
-                    th: th,
-                    offset: offset,
-                    radio_cilindro: parseFloat(document.getElementById('radio_cilindro').value) || 0,
-                    lado_cuadrado: parseFloat(document.getElementById('lado_cuadrado').value) || 0,
-                    ancho_rect: parseFloat(document.getElementById('ancho_rect').value) || 0,
-                    largo_rect: parseFloat(document.getElementById('largo_rect').value) || 0,
-                    radio_inf_cono: parseFloat(document.getElementById('radio_inf_cono').value) || 0,
-                    radio_sup_cono: parseFloat(document.getElementById('radio_sup_cono').value) || 0
-                };
+            if (tankType === 'cilindrico') {
+                rCil = parseFloat(document.getElementById('radio_cilindro').value) || 0;
+            } else if (tankType === 'cuadrado') {
+                lCuad = parseFloat(document.getElementById('lado_cuadrado').value) || 0;
+            } else if (tankType === 'rectangular') {
+                aRect = parseFloat(document.getElementById('ancho_rect').value) || 0;
+                lRect = parseFloat(document.getElementById('largo_rect').value) || 0;
+            } else if (tankType === 'cono') {
+                rInf = parseFloat(document.getElementById('radio_inf_cono').value) || 0;
+                rSup = parseFloat(document.getElementById('radio_sup_cono').value) || 0;
+            }
 
-                try {
-                    localStorage.setItem('lu_tank_config', JSON.stringify(configData));
-                } catch (e) {}
+            const safeAltHours = isNaN(altHours) ? 6 : altHours;
+            const safeAltMins = isNaN(altMins) ? 0 : altMins;
 
-                try {
-                    if (client && client.isConnected()) {
-                        const message = new Paho.MQTT.Message(JSON.stringify(configData));
-                        message.destinationName = "lu/tank/set";
-                        client.send(message);
-                    }
-                } catch (e) {}
+            const configData = {
+                model: modelSelect.value,
+                restStartH: parseInt(document.getElementById('rest-start-h').value),
+                restStartM: parseInt(document.getElementById('rest-start-m').value),
+                restStartAmPm: document.getElementById('rest-start-ampm').value,
+                restEndH: parseInt(document.getElementById('rest-end-h').value),
+                restEndM: parseInt(document.getElementById('rest-end-m').value),
+                restEndAmPm: document.getElementById('rest-end-ampm').value,
+                
+                workStartH: parseInt(document.getElementById('work-start-h').value),
+                workStartM: parseInt(document.getElementById('work-start-m').value),
+                workStartAmPm: document.getElementById('work-start-ampm').value,
+                workEndH: parseInt(document.getElementById('work-end-h').value),
+                workEndM: parseInt(document.getElementById('work-end-m').value),
+                workEndAmPm: document.getElementById('work-end-ampm').value,
 
-                try {
-                    if (navigator.sendBeacon) {
-                        const blob = new Blob([JSON.stringify(configData)], { type: 'application/json' });
-                        navigator.sendBeacon('/config', blob);
-                    } else {
-                        fetch('/config', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(configData),
-                            keepalive: true
-                        }).catch(() => {});
-                    }
-                } catch (e) {}
-            } catch (e) {}
+                restTime: `${document.getElementById('rest-start-h').value}:${document.getElementById('rest-start-m').value} ${document.getElementById('rest-start-ampm').value} a ${document.getElementById('rest-end-h').value}:${document.getElementById('rest-end-m').value} ${document.getElementById('rest-end-ampm').value}`,
+                workTime: `${document.getElementById('work-start-h').value}:${document.getElementById('work-start-m').value} ${document.getElementById('work-start-ampm').value} a ${document.getElementById('work-end-h').value}:${document.getElementById('work-end-m').value} ${document.getElementById('work-end-ampm').value}`,
+                
+                pumpAlternateHours: safeAltHours,
+                pumpAlternateMinutes: safeAltMins,
+                pumpAlternateIntervalMins: (safeAltHours * 60) + safeAltMins,
 
-            irAlDashboard();
+                nmDays: selectedDays,
+                nmStartH: parseInt(document.getElementById('nm-start-h').value),
+                nmStartM: parseInt(document.getElementById('nm-start-m').value),
+                nmStartAmPm: document.getElementById('nm-start-ampm').value,
+                nmEndH: parseInt(document.getElementById('nm-end-h').value),
+                nmEndM: parseInt(document.getElementById('nm-end-m').value),
+                nmEndAmPm: document.getElementById('nm-end-ampm').value,
+                nmTime: `${document.getElementById('nm-start-h').value}:${document.getElementById('nm-start-m').value} ${document.getElementById('nm-start-ampm').value} a ${document.getElementById('nm-end-h').value}:${document.getElementById('nm-end-m').value} ${document.getElementById('nm-end-ampm').value}`,
+
+                tank: tankType,
+                th: th,
+                offset: offset,
+                radio_cilindro: rCil,
+                lado_cuadrado: lCuad,
+                ancho_rect: aRect,
+                largo_rect: lRect,
+                radio_inf_cono: rInf,
+                radio_sup_cono: rSup
+            };
+
+            localStorage.setItem('lu_tank_config', JSON.stringify(configData));
+
+            if (client && client.isConnected()) {
+                let message = new Paho.MQTT.Message(JSON.stringify(configData));
+                message.destinationName = "lu/tank/set";
+                client.send(message);
+            }
+
+            fetch('/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(configData)
+            }).catch(() => {});
+
+            window.location.href = 'dashboard.html';
         });
 
         updateTankBlocks();
