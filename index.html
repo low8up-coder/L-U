@@ -145,7 +145,7 @@
             <h2>L&amp;U Controller</h2>
             <div class="subtitle">Configuración Geométrica y Operativa</div>
 
-            <form id="config-form">
+            <form id="config-form" novalidate>
                 <div class="form-group">
                     <label for="model">Modelo de Control:</label>
                     <select id="model" name="model">
@@ -193,7 +193,7 @@
                             <div style="display: flex; gap: 2px;">
                                 <select id="work-end-h" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"></select>
                                 <select id="work-end-m" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"></select>
-                                <select id="work-end-ampm" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"><option value="AM" selected>AM</option><option value="PM" selected>PM</option></select>
+                                <select id="work-end-ampm" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"><option value="AM">AM</option><option value="PM" selected>PM</option></select>
                             </div>
                         </div>
                     </div>
@@ -203,7 +203,7 @@
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
                             <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
                                 <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">HORAS</span>
-                                <input type="number" min="0" max="168" id="pump-alternate-hours" value="6" style="padding: 5px; font-size: 0.85rem;" required>
+                                <input type="number" id="pump-alternate-hours" value="6" style="padding: 5px; font-size: 0.85rem;">
                             </div>
                             <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
                                 <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">MINUTOS</span>
@@ -266,35 +266,35 @@
                 <div id="block-cilindrico" class="tank-params-group">
                     <div class="form-group" style="margin-bottom:0;">
                         <label for="radio_cilindro">Radio del Cilindro (cm):</label>
-                        <input type="number" step="0.01" min="0.1" id="radio_cilindro" value="30.25">
+                        <input type="number" step="any" id="radio_cilindro" value="30.25">
                     </div>
                 </div>
 
                 <div id="block-cuadrado" class="tank-params-group hidden">
                     <div class="form-group" style="margin-bottom:0;">
                         <label for="lado_cuadrado">Ancho / Lado del Cuadrado (cm):</label>
-                        <input type="number" step="0.01" min="0.1" id="lado_cuadrado" value="50.00">
+                        <input type="number" step="any" id="lado_cuadrado" value="50.00">
                     </div>
                 </div>
 
                 <div id="block-rectangular" class="tank-params-group hidden">
-                    <div class="form-group"><label for="ancho_rect">Ancho del Rectángulo (cm):</label><input type="number" step="0.01" min="0.1" id="ancho_rect" value="40.00"></div>
-                    <div class="form-group" style="margin-bottom:0;"><label for="largo_rect">Largo del Rectángulo (cm):</label><input type="number" step="0.01" min="0.1" id="largo_rect" value="60.00"></div>
+                    <div class="form-group"><label for="ancho_rect">Ancho del Rectángulo (cm):</label><input type="number" step="any" id="ancho_rect" value="40.00"></div>
+                    <div class="form-group" style="margin-bottom:0;"><label for="largo_rect">Largo del Rectángulo (cm):</label><input type="number" step="any" id="largo_rect" value="60.00"></div>
                 </div>
 
                 <div id="block-cono" class="tank-params-group hidden">
-                    <div class="form-group"><label for="radio_inf_cono">Radio Inferior / Suelo (cm):</label><input type="number" step="0.01" min="0.1" id="radio_inf_cono" value="20.00"></div>
-                    <div class="form-group" style="margin-bottom:0;"><label for="radio_sup_cono">Radio Superior / Tope (cm):</label><input type="number" step="0.01" min="0.1" id="radio_sup_cono" value="45.00"></div>
+                    <div class="form-group"><label for="radio_inf_cono">Radio Inferior / Suelo (cm):</label><input type="number" step="any" id="radio_inf_cono" value="20.00"></div>
+                    <div class="form-group" style="margin-bottom:0;"><label for="radio_sup_cono">Radio Superior / Tope (cm):</label><input type="number" step="any" id="radio_sup_cono" value="45.00"></div>
                 </div>
 
                 <div class="form-group">
                     <label for="th">Altura Total del Estanque (cm):</label>
-                    <input type="number" step="0.01" min="1" id="th" value="190.0" required>
+                    <input type="number" step="any" id="th" value="190.0">
                 </div>
 
                 <div class="form-group">
                     <label for="offset">Offset / Zona Muerta (cm): <span class="hint">(Borde superior hasta boya)</span></label>
-                    <input type="number" step="0.01" min="0" id="offset" value="20.0" required>
+                    <input type="number" step="any" id="offset" value="20.0">
                 </div>
 
                 <button type="submit" id="btn-save-cfg" class="btn-submit">Guardar y Abrir Dashboard </button>
@@ -475,8 +475,13 @@
             const th = parseFloat(document.getElementById('th').value);
             const offset = parseFloat(document.getElementById('offset').value);
 
-            if (offset >= th) {
-                alert('Error: El Offset (zona muerta) debe ser menor que la Altura Total del estanque.');
+            if (isNaN(th) || th <= 0) {
+                alert('Introduce una Altura Total válida mayor que 0.');
+                return;
+            }
+
+            if (isNaN(offset) || offset < 0 || offset >= th) {
+                alert('Error: El Offset (zona muerta) debe ser mayor o igual a 0 y menor que la Altura Total del estanque.');
                 return;
             }
 
