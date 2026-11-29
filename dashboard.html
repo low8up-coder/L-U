@@ -556,6 +556,37 @@
             ultimoDesbordeMs: 0
         };
         let audioCtx = null;
+        let audioDesbloqueado = false;
+
+        function desbloquearAudioContext() {
+            try {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContextClass) return;
+                if (!audioCtx) audioCtx = new AudioContextClass();
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume().then(() => { audioDesbloqueado = true; }).catch(() => {});
+                } else {
+                    audioDesbloqueado = true;
+                }
+            } catch (e) {}
+        }
+
+        ['pointerdown', 'touchstart', 'click', 'keydown'].forEach(evtName => {
+            document.addEventListener(evtName, desbloquearAudioContext, { passive: true });
+        });
+
+        function anunciarPorVoz(texto) {
+            try {
+                if (!('speechSynthesis' in window)) return;
+                window.speechSynthesis.cancel();
+                const utter = new SpeechSynthesisUtterance(texto);
+                utter.lang = 'es-ES';
+                utter.rate = 1.05;
+                utter.pitch = 1.0;
+                utter.volume = 1.0;
+                window.speechSynthesis.speak(utter);
+            } catch (e) {}
+        }
 
         function actualizarBotonNotificaciones() {
             const btn = document.getElementById('btn-notif');
@@ -583,30 +614,33 @@
                 const AudioContextClass = window.AudioContext || window.webkitAudioContext;
                 if (!AudioContextClass) return;
                 if (!audioCtx) audioCtx = new AudioContextClass();
-                if (audioCtx.state === 'suspended') audioCtx.resume();
-
-                const osc = audioCtx.createOscillator();
-                const gain = audioCtx.createGain();
-                osc.connect(gain);
-                gain.connect(audioCtx.destination);
-
-                if (tipo === 'desborde') {
-                    osc.type = 'sawtooth';
-                    osc.frequency.setValueAtTime(880, audioCtx.currentTime);
-                    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
-                    osc.frequency.setValueAtTime(660, audioCtx.currentTime + 0.14);
-                    osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.28);
-                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.45);
-                    osc.start();
-                    osc.stop(audioCtx.currentTime + 0.45);
-                } else {
-                    osc.type = 'sine';
-                    osc.frequency.setValueAtTime(tipo === 'lleno' ? 740 : 440, audioCtx.currentTime);
-                    gain.gain.setValueAtTime(0.09, audioCtx.currentTime);
-                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
-                    osc.start();
-                    osc.stop(audioCtx.currentTime + 0.3);
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume().catch(() => {});
                 }
+
+                const ahora = audioCtx.currentTime;
+                const notas = tipo === 'desborde'
+                    ? [980, 720, 980, 720, 1120]
+                    : (tipo === 'lleno' ? [587.33, 783.99, 1046.5] : [440, 349.23, 293.66]);
+
+                const duracionPaso = tipo === 'desborde' ? 0.12 : 0.16;
+
+                notas.forEach((freq, idx) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+
+                    osc.type = tipo === 'desborde' ? 'sawtooth' : 'triangle';
+                    const t0 = ahora + (idx * duracionPaso);
+                    osc.frequency.setValueAtTime(freq, t0);
+                    gain.gain.setValueAtTime(0.001, t0);
+                    gain.gain.linearRampToValueAtTime(tipo === 'desborde' ? 0.25 : 0.2, t0 + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, t0 + duracionPaso - 0.01);
+
+                    osc.start(t0);
+                    osc.stop(t0 + duracionPaso);
+                });
             } catch (e) {}
         }
 
@@ -659,9 +693,12 @@
             } catch (e) {}
         }
 
-        function dispararNotificacionSistema(tag, titulo, cuerpo, tipoSonido) {
+        function dispararNotificacionSistema(tag, titulo, cuerpo, tipoSonido, mensajeVoz) {
             reproducirAlertaSonora(tipoSonido);
             vibrarDispositivo(tipoSonido);
+            if (mensajeVoz) {
+                anunciarPorVoz(mensajeVoz);
+            }
 
             if (!notifHabilitadas || !('Notification' in window)) return;
             if (Notification.permission !== 'granted') return;
@@ -670,6 +707,7 @@
                 body: cuerpo,
                 tag: tag,
                 renotify: true,
+                silent: false,
                 requireInteraction: tipoSonido === 'desborde',
                 vibrate: tipoSonido === 'desborde' ? [250, 120, 250, 120, 350] : [180, 90, 180],
                 data: { url: window.location.href }
@@ -706,15 +744,16 @@
             const litrosRedondeados = Math.round(litros);
             const capRedondeada = Math.round(capacidadTotal);
 
-            // 1. Riesgo de desbordamiento (>100% o bandera ESP32)
+            // 1. Posible desbordamiento (>100% o bandera ESP32)
             if (riesgoDesbordeActivo) {
                 if (ahora - estadoNotif.ultimoDesbordeMs >= COOLDOWN_DESBORDE_MS) {
                     estadoNotif.ultimoDesbordeMs = ahora;
                     dispararNotificacionSistema(
                         'lu-desborde',
-                        '⚠️ RIESGO DE DESBORDAMIENTO',
-                        `Nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L). Bombas bloqueadas por seguridad.`,
-                        'desborde'
+                        '⚠️ POSIBLE DESBORDAMIENTO',
+                        `Posible desborde: nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L). Bombas bloqueadas por seguridad.`,
+                        'desborde',
+                        'Alerta. Posible desborde en el tanque.'
                     );
                 }
             }
@@ -727,8 +766,9 @@
                     dispararNotificacionSistema(
                         'lu-lleno',
                         '✅ TANQUE LLENO',
-                        `El estanque alcanzó ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
-                        'lleno'
+                        `Tanque lleno al ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
+                        'lleno',
+                        'Aviso. Tanque lleno.'
                     );
                 }
             } else if (nivelReal < HISTERESIS_LLENO) {
@@ -745,9 +785,10 @@
                     estadoNotif.vacioNotificado = true;
                     dispararNotificacionSistema(
                         'lu-vacio',
-                        '🪫 TANQUE VACÍO / NIVEL BAJO',
-                        `El estanque bajó a ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
-                        'vacio'
+                        '🪫 TANQUE VACÍO',
+                        `Tanque vacío: nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
+                        'vacio',
+                        'Alerta. Tanque vacío.'
                     );
                 }
             } else if (nivelReal > HISTERESIS_VACIO) {
