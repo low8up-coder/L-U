@@ -343,7 +343,7 @@
         <div class="card">
             <div class="header-row">
                 <h2>L&amp;U Monitor</h2>
-                <button type="button" id="btn-notif" class="btn-notif">🔔 Permiso de aviso</button>
+                <button type="button" id="btn-notif" class="btn-notif">🔔 Recibir alertas</button>
             </div>
             <div class="subtitle" id="dash-tank-type">Conectando con ESP32 / Nube...</div>
 
@@ -351,17 +351,17 @@
                 DIAG: SIN ECHO — Revisar cableado TRIG/ECHO. Bombas bloqueadas por seguridad.
             </div>
             <div id="alert-overflow" class="alert-banner alert-danger">
-                RIESGO DE DESBORDAMIENTO (&gt;100%) — Zona muerta superior alcanzada. Bombas bloqueadas.
+                ALERTA: RIESGO DE DESBORDAMIENTO (&gt;100%) — Zona muerta superior alcanzada. Bombas bloqueadas.
             </div>
             <div id="alert-full" class="alert-banner alert-success">
-                TANQUE LLENO (&ge;98%) — Nivel máximo operativo alcanzado.
+                TANQUE LLENO (&ge;95%) — Nivel máximo operativo alcanzado.
             </div>
             <div id="alert-empty" class="alert-banner alert-warning">
-                TANQUE VACÍO (&le;10%) — Nivel bajo detectado en el estanque.
+                ALERTA: TANQUE VACÍO (&le;10%) — Nivel bajo detectado en el estanque.
             </div>
             <div id="perm-phone-banner" class="alert-banner alert-warning" style="display:none; justify-content:space-between; align-items:center; gap:8px;">
-                <span id="perm-phone-text">Permiso de notificaciones del teléfono pendiente para este sitio.</span>
-                <button type="button" id="btn-perm-phone" class="btn-edit-inline" style="flex-shrink:0;">Pedir permiso</button>
+                <span id="perm-phone-text">¿Quieres recibir alertas de nivel y desborde en este dispositivo?</span>
+                <button type="button" id="btn-perm-phone" class="btn-edit-inline" style="flex-shrink:0;">Sí, activar</button>
             </div>
             <div id="alert-toast" class="alert-banner alert-info">
                 <span id="alert-toast-text"></span>
@@ -544,19 +544,20 @@
         let tanqueLlenoActivo = false;
         let tanqueVacioActivo = false;
 
-        const UMBRAL_LLENO = 98;
-        const HISTERESIS_LLENO = 90;
+        const UMBRAL_LLENO = 95;
+        const HISTERESIS_LLENO = 88;
         const UMBRAL_VACIO = 10;
         const HISTERESIS_VACIO = 18;
-        const COOLDOWN_DESBORDE_MS = 60000;
+        const INTERVALO_REPETICION_ALERTA_MS = 8000;
 
-        const CLAVE_PERMISO_GUARDADO = 'lu_notif_siempre';
-        let permisoGuardado = localStorage.getItem(CLAVE_PERMISO_GUARDADO) === 'true';
+        const CLAVE_ALERTAS_GUARDADAS = 'lu_alertas_aceptadas';
+        let alertasAceptadas = localStorage.getItem(CLAVE_ALERTAS_GUARDADAS) === 'true';
+        let preguntaMostradaEnSesion = false;
 
         let estadoNotif = {
             llenoNotificado: false,
-            vacioNotificado: false,
-            ultimoDesbordeMs: 0
+            ultimaAlertaVacioMs: 0,
+            ultimaAlertaDesbordeMs: 0
         };
         let audioCtx = null;
 
@@ -580,7 +581,7 @@
             try {
                 if (!('speechSynthesis' in window)) return;
                 const ahora = Date.now();
-                if (ahora - ultimaVozMs < 1500) return;
+                if (ahora - ultimaVozMs < 2000) return;
                 ultimaVozMs = ahora;
                 if (window.speechSynthesis.paused) {
                     window.speechSynthesis.resume();
@@ -594,31 +595,20 @@
             } catch (e) {}
         }
 
-        function sincronizarPermisoPersistente() {
-            if ('Notification' in window && Notification.permission === 'granted') {
-                permisoGuardado = true;
-                localStorage.setItem(CLAVE_PERMISO_GUARDADO, 'true');
-            }
-        }
-
         function actualizarBotonNotificaciones() {
-            sincronizarPermisoPersistente();
+            if ('Notification' in window && Notification.permission === 'granted') {
+                alertasAceptadas = true;
+                localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
+            }
             const btn = document.getElementById('btn-notif');
-            if (!('Notification' in window)) {
-                btn.textContent = '🔔 Avisos activos';
+            if (alertasAceptadas || ('Notification' in window && Notification.permission === 'granted')) {
+                btn.textContent = '🔔 Alertas: SIEMPRE';
                 btn.className = 'btn-notif enabled';
-                return;
-            }
-            if (Notification.permission === 'denied') {
-                btn.textContent = '🚫 Pedir permiso';
-                btn.className = 'btn-notif muted';
-                return;
-            }
-            if (Notification.permission === 'granted' || permisoGuardado) {
-                btn.textContent = '🔔 Avisos: SIEMPRE';
-                btn.className = 'btn-notif enabled';
-            } else {
+            } else if ('Notification' in window && Notification.permission === 'denied') {
                 btn.textContent = '🔔 Pedir permiso';
+                btn.className = 'btn-notif muted';
+            } else {
+                btn.textContent = '🔔 Recibir alertas';
                 btn.className = 'btn-notif';
             }
         }
@@ -764,29 +754,31 @@
             const litrosRedondeados = Math.round(litros);
             const capRedondeada = Math.round(capacidadTotal);
 
+            // Alerta de desborde: suena cada vez que se cumple el valor (respetando intervalo mínimo)
             if (riesgoDesbordeActivo) {
-                if (ahora - estadoNotif.ultimoDesbordeMs >= COOLDOWN_DESBORDE_MS) {
-                    estadoNotif.ultimoDesbordeMs = ahora;
+                if (ahora - estadoNotif.ultimaAlertaDesbordeMs >= INTERVALO_REPETICION_ALERTA_MS) {
+                    estadoNotif.ultimaAlertaDesbordeMs = ahora;
                     dispararNotificacionSistema(
                         'lu-desborde',
-                        '⚠️ POSIBLE DESBORDAMIENTO',
-                        `Posible desborde: nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L). Bombas bloqueadas por seguridad.`,
+                        '⚠️ ALERTA: POSIBLE DESBORDAMIENTO',
+                        `Alerta de desborde: nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L). Bombas bloqueadas.`,
                         'desborde',
                         'Alerta. Posible desborde en el tanque.'
                     );
                 }
             }
 
+            // Tanque lleno al 95%
             if (!riesgoDesbordeActivo && nivelReal >= UMBRAL_LLENO) {
                 tanqueLlenoActivo = true;
                 if (!estadoNotif.llenoNotificado) {
                     estadoNotif.llenoNotificado = true;
                     dispararNotificacionSistema(
                         'lu-lleno',
-                        '✅ TANQUE LLENO',
+                        '✅ TANQUE LLENO (95%)',
                         `Tanque lleno al ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
                         'lleno',
-                        'Aviso. Tanque lleno.'
+                        'Aviso. Tanque lleno al noventa y cinco por ciento.'
                     );
                 }
             } else if (nivelReal < HISTERESIS_LLENO) {
@@ -796,71 +788,66 @@
                 tanqueLlenoActivo = false;
             }
 
+            // Alerta de tanque vacío (<= 10%): suena cada vez que se cumple el valor
             if (nivelReal <= UMBRAL_VACIO) {
                 tanqueVacioActivo = true;
-                if (!estadoNotif.vacioNotificado) {
-                    estadoNotif.vacioNotificado = true;
+                if (ahora - estadoNotif.ultimaAlertaVacioMs >= INTERVALO_REPETICION_ALERTA_MS) {
+                    estadoNotif.ultimaAlertaVacioMs = ahora;
                     dispararNotificacionSistema(
                         'lu-vacio',
-                        '🪫 TANQUE VACÍO',
-                        `Tanque vacío: nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
+                        '🪫 ALERTA: TANQUE VACÍO',
+                        `Alerta de tanque vacío: nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
                         'vacio',
                         'Alerta. Tanque vacío.'
                     );
                 }
-            } else if (nivelReal > HISTERESIS_VACIO) {
-                tanqueVacioActivo = false;
-                estadoNotif.vacioNotificado = false;
-            } else if (nivelReal > UMBRAL_VACIO) {
+            } else {
                 tanqueVacioActivo = false;
             }
         }
 
-        function actualizarBannerPermisoTelefono() {
+        function actualizarBannerPreguntaAlertas() {
             const banner = document.getElementById('perm-phone-banner');
             const texto = document.getElementById('perm-phone-text');
             const btn = document.getElementById('btn-perm-phone');
-            const origenSitio = window.location.origin || window.location.href;
 
-            if (!('Notification' in window)) {
+            if (alertasAceptadas || ('Notification' in window && Notification.permission === 'granted')) {
                 banner.style.display = 'none';
                 return;
             }
 
-            if (Notification.permission === 'default') {
-                texto.textContent = `Toca "Pedir permiso" para habilitar avisos automáticos en ${origenSitio}.`;
-                btn.textContent = 'Pedir permiso';
+            if ('Notification' in window && Notification.permission === 'denied') {
+                texto.textContent = '¿Quieres recibir alertas? El permiso está bloqueado en el navegador; ábrelo en Ajustes del sitio.';
+                btn.textContent = 'Reintentar';
                 banner.style.display = 'flex';
-            } else if (Notification.permission === 'denied') {
-                texto.textContent = `Permiso bloqueado en ${origenSitio}. Habilítalo en Ajustes del sitio en tu navegador.`;
-                btn.textContent = 'Pedir permiso';
-                banner.style.display = 'flex';
-            } else {
-                banner.style.display = 'none';
+                return;
             }
+
+            texto.textContent = '¿Quieres recibir alertas de nivel y desborde en este dispositivo?';
+            btn.textContent = 'Sí, activar';
+            banner.style.display = 'flex';
         }
 
-        function solicitarPermisoDirecto(onResult) {
+        function preguntarYGuardarAlertas(onResult) {
             desbloquearAudioContext();
             const origenSitio = window.location.origin || window.location.href;
 
             if (!('Notification' in window)) {
-                permisoGuardado = true;
-                localStorage.setItem(CLAVE_PERMISO_GUARDADO, 'true');
+                alertasAceptadas = true;
+                localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
                 actualizarBotonNotificaciones();
-                actualizarBannerPermisoTelefono();
-                mostrarAvisoEstadoPermiso('Avisos activos', `Sonido, vibración y voz listos en ${origenSitio}.`, 'success');
+                actualizarBannerPreguntaAlertas();
+                mostrarAvisoEstadoPermiso('Alertas guardadas', `Avisos sonoros y de voz activos en ${origenSitio}.`, 'success');
                 if (onResult) onResult(true);
                 return;
             }
 
             if (Notification.permission === 'granted') {
-                permisoGuardado = true;
-                localStorage.setItem(CLAVE_PERMISO_GUARDADO, 'true');
+                alertasAceptadas = true;
+                localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
                 actualizarBotonNotificaciones();
-                actualizarBannerPermisoTelefono();
+                actualizarBannerPreguntaAlertas();
                 document.getElementById('alert-toast').classList.remove('active');
-                mostrarAvisoEstadoPermiso('Guardado', `Los avisos quedarán siempre activos para ${origenSitio}.`, 'success');
                 if (onResult) onResult(true);
                 return;
             }
@@ -871,48 +858,65 @@
                     req.then(permiso => {
                         const concedido = (permiso === 'granted');
                         if (concedido) {
-                            permisoGuardado = true;
-                            localStorage.setItem(CLAVE_PERMISO_GUARDADO, 'true');
+                            alertasAceptadas = true;
+                            localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
                             document.getElementById('alert-toast').classList.remove('active');
-                            mostrarAvisoEstadoPermiso('Permiso guardado', `Siempre avisará al detectar eventos en ${origenSitio}.`, 'success');
+                            mostrarAvisoEstadoPermiso('Alertas activadas', `Quedó guardado que deseas recibir alertas en ${origenSitio}.`, 'success');
                         } else {
-                            mostrarAvisoEstadoPermiso('Permiso pendiente', `Activa las notificaciones del sitio en ${origenSitio} para recibir alertas del sistema.`, 'warning');
+                            mostrarAvisoEstadoPermiso('Sin permiso del sistema', `Si dices que sí, se guardará para ${origenSitio}.`, 'warning');
                         }
                         actualizarBotonNotificaciones();
-                        actualizarBannerPermisoTelefono();
+                        actualizarBannerPreguntaAlertas();
                         if (onResult) onResult(concedido);
                     }).catch(() => {
                         actualizarBotonNotificaciones();
-                        actualizarBannerPermisoTelefono();
+                        actualizarBannerPreguntaAlertas();
                         if (onResult) onResult(false);
                     });
                 } else {
                     const concedido = (Notification.permission === 'granted');
                     if (concedido) {
-                        permisoGuardado = true;
-                        localStorage.setItem(CLAVE_PERMISO_GUARDADO, 'true');
+                        alertasAceptadas = true;
+                        localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
                     }
                     actualizarBotonNotificaciones();
-                    actualizarBannerPermisoTelefono();
+                    actualizarBannerPreguntaAlertas();
                     if (onResult) onResult(concedido);
                 }
             } catch (e) {
                 actualizarBotonNotificaciones();
-                actualizarBannerPermisoTelefono();
+                actualizarBannerPreguntaAlertas();
                 if (onResult) onResult(false);
             }
         }
 
+        function iniciarPreguntaAlertasAlEntrar() {
+            actualizarBotonNotificaciones();
+            actualizarBannerPreguntaAlertas();
+            if (preguntaMostradaEnSesion) return;
+            if (alertasAceptadas || ('Notification' in window && Notification.permission === 'granted')) return;
+            preguntaMostradaEnSesion = true;
+
+            setTimeout(() => {
+                if (alertasAceptadas || ('Notification' in window && Notification.permission === 'granted')) return;
+                const deseaAlertas = confirm("¿Quieres recibir alertas en este dispositivo cuando el tanque esté lleno (95%), vacío o haya riesgo de desborde?");
+                if (deseaAlertas) {
+                    preguntarYGuardarAlertas();
+                } else {
+                    mostrarAvisoEstadoPermiso('Alertas pendientes', 'Puedes activarlas cuando quieras desde el banner o el botón superior.', 'info');
+                }
+            }, 300);
+        }
+
         document.getElementById('btn-perm-phone').addEventListener('click', function() {
-            solicitarPermisoDirecto();
+            preguntarYGuardarAlertas();
         });
 
         document.getElementById('btn-notif').addEventListener('click', function() {
-            solicitarPermisoDirecto();
+            preguntarYGuardarAlertas();
         });
 
-        actualizarBotonNotificaciones();
-        actualizarBannerPermisoTelefono();
+        iniciarPreguntaAlertasAlEntrar();
 
         client.onConnectionLost = function(responseObject) {
             if (responseObject.errorCode !== 0) {
@@ -1425,7 +1429,7 @@
             document.getElementById('dash-percent').textContent = riesgoDesbordeActivo ? `${nivelReal.toFixed(1)}% (DESB)` : `${porcentaje.toFixed(1)}%`;
             document.getElementById('dash-liters').textContent = `${Math.round(litros)} / ${Math.round(capacidadTotal)} L`;
             document.getElementById('dash-flow').textContent = `${caudal.toFixed(1)} L/min`;
-            document.getElementById('dash-time').textContent = porcentaje >= 98 ? 'Lleno' : (caudal <= 0 ? '----' : `${tiempoMinutos} min`);
+            document.getElementById('dash-time').textContent = porcentaje >= UMBRAL_LLENO ? 'Lleno' : (caudal <= 0 ? '----' : `${tiempoMinutos} min`);
 
             const offsetPct = Math.min(50, (offsetVal / thVal) * 100);
             document.getElementById('visual-offset').style.height = `${offsetPct}%`;
