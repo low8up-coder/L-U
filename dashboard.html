@@ -256,7 +256,7 @@
             color: var(--text-color);
             box-sizing: border-box;
         }
-        
+
         .days-grid-qe {
             display: grid;
             grid-template-columns: repeat(2, 1fr);
@@ -404,7 +404,7 @@
                     <button type="button" id="btn-toggle-edit" class="btn-edit-inline">✏️ Editar</button>
                 </div>
                 <div class="plan-desc" id="dash-plan-desc">--</div>
-                <div class="countdown-text" id="dash-countdown">⏳ Esperando cálculo del ESP32...</div>
+                <div class="countdown-text" id="dash-countdown">⏳ Próximo ciclo en: calculando...</div>
 
                 <div id="quick-edit-panel" class="quick-edit-panel hidden">
                     <div style="margin-bottom: 8px;">
@@ -436,7 +436,7 @@
                             </div>
                         </div>
 
-                        <span class="qe-label" style="color: var(--success-color);">⚡ HORARIO DE TRABAJO (Definido por ESP32)</span>
+                        <span class="qe-label" style="color: var(--success-color);">⚡ HORARIO DE TRABAJO (AUTOCALCULADO)</span>
                         <div class="qe-grid">
                             <div class="qe-box">
                                 <span class="qe-sub">INICIO TRABAJO</span>
@@ -532,6 +532,8 @@
         const mqtt_user = "Admin";
         const mqtt_pass = "Admin";
 
+        const esHostingEstatico = window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
+
         let clientId = "WebClient_" + Math.random().toString(16).substring(2, 8);
         let client = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", clientId);
         let reconnectTimer = null;
@@ -541,11 +543,6 @@
         let riesgoDesbordeActivo = false;
         let tanqueLlenoActivo = false;
         let tanqueVacioActivo = false;
-
-        let espTiempoLlenadoTexto = null;
-        let espCuentaRegresivaTexto = null;
-        let espCuentaRegresivaSeg = null;
-        let espPlanEstadoTexto = null;
 
         const UMBRAL_LLENO = 98;
         const HISTERESIS_LLENO = 90;
@@ -944,7 +941,15 @@
             if (message.destinationName === "lu/tank/telemetry") {
                 try {
                     const data = JSON.parse(message.payloadString);
-                    aplicarTelemetriaESP32(data, true);
+                    fallaEcoActiva = (data.falla_eco === 1);
+                    riesgoDesbordeActivo = (data.riesgo_desborde === 1 || Number(data.nivel) > 100);
+                    if (Date.now() >= bloqueoSyncHasta) {
+                        manualPump1 = (data.pump1 === 1);
+                        manualPump2 = (data.pump2 === 1);
+                    }
+                    actualizarEstadoRelesWeb();
+                    sincronizarPlanDesdeESP32(data);
+                    actualizarDashboardVisual(data);
                 } catch (e) {}
             }
         };
@@ -1140,6 +1145,7 @@
             if (cambiado) {
                 localStorage.setItem('lu_tank_config', JSON.stringify(cfg));
                 renderPlanText();
+                actualizarCuentaRegresiva();
                 if (!document.getElementById('quick-edit-panel').classList.contains('hidden')) {
                     cargarFormularioRapido();
                 }
@@ -1279,39 +1285,131 @@
 
             localStorage.setItem('lu_tank_config', JSON.stringify(cfg));
             renderPlanText();
+            actualizarCuentaRegresiva();
             quickEditPanel.classList.add('hidden');
 
             enviarComandoRemoto("lu/tank/set", { plan: cfg });
 
-            fetch('/config', {
-                method: 'POST',
-                cache: 'no-store',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(cfg)
-            }).catch(() => {});
+            if (!esHostingEstatico) {
+                fetch('/config', {
+                    method: 'POST',
+                    cache: 'no-store',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(cfg)
+                }).catch(() => {});
+            }
         });
 
-        function renderCalculosESP32() {
-            const timeEl = document.getElementById('dash-time');
-            const cdEl = document.getElementById('dash-countdown');
+        function toMinutes(h, m, ampm) {
+            let hour = parseInt(h, 10);
+            if (ampm === 'PM' && hour < 12) hour += 12;
+            if (ampm === 'AM' && hour === 12) hour = 0;
+            return hour * 60 + parseInt(m, 10);
+        }
 
-            if (espTiempoLlenadoTexto !== null && espTiempoLlenadoTexto !== undefined) {
-                timeEl.textContent = String(espTiempoLlenadoTexto);
-            }
+        const nombresDias = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
-            if (espCuentaRegresivaTexto !== null && espCuentaRegresivaTexto !== undefined) {
-                cdEl.innerHTML = String(espCuentaRegresivaTexto);
-            } else if (espCuentaRegresivaSeg !== null && espCuentaRegresivaSeg !== undefined) {
-                const totalSecs = Math.max(0, parseInt(espCuentaRegresivaSeg, 10) || 0);
-                const rDays = Math.floor(totalSecs / 86400);
-                const rHours = Math.floor((totalSecs % 86400) / 3600);
-                const rMins = Math.floor((totalSecs % 3600) / 60);
-                const rSecs = totalSecs % 60;
-                const prefijo = espPlanEstadoTexto ? `${espPlanEstadoTexto}: ` : '⏳ Próximo ciclo en: ';
-                const diasTxt = rDays > 0 ? `${rDays}d ` : '';
-                cdEl.innerHTML = `${prefijo}<strong>${diasTxt}${rHours}h ${rMins}m ${rSecs}s</strong>`;
+        function actualizarCuentaRegresiva() {
+            const ahora = new Date();
+            const currentDayIndex = ahora.getDay();
+            const currentMins = ahora.getHours() * 60 + ahora.getMinutes();
+            const currentSecs = ahora.getSeconds();
+
+            let targetMins = 0;
+            let estadoActual = '';
+
+            if (cfg.model === 'presion') {
+                const restStart = toMinutes(cfg.restStartH, cfg.restStartM, cfg.restStartAmPm);
+                const restEnd = toMinutes(cfg.restEndH, cfg.restEndM, cfg.restEndAmPm);
+
+                let enDescanso = false;
+                if (restStart < restEnd) {
+                    enDescanso = (currentMins >= restStart && currentMins < restEnd);
+                } else {
+                    enDescanso = (currentMins >= restStart || currentMins < restEnd);
+                }
+
+                if (enDescanso) {
+                    estadoActual = '🌙 En Descanso. Trabajo en:';
+                    targetMins = restEnd;
+                } else {
+                    estadoActual = '⚡ En Trabajo. Descanso en:';
+                    targetMins = restStart;
+                }
+
+                let diffMins = targetMins - currentMins;
+                if (diffMins < 0) diffMins += 1440;
+
+                const remainingTotalSecs = (diffMins * 60) - currentSecs;
+                const rHours = Math.floor(remainingTotalSecs / 3600);
+                const rMins = Math.floor((remainingTotalSecs % 3600) / 60);
+                const rSecs = remainingTotalSecs % 60;
+
+                document.getElementById('dash-countdown').innerHTML = `${estadoActual} <strong>${rHours}h ${rMins}m ${rSecs}s</strong>`;
             } else {
-                cdEl.textContent = '⏳ Esperando cálculo del ESP32...';
+                const nmStart = toMinutes(cfg.nmStartH || 8, cfg.nmStartM || 0, cfg.nmStartAmPm || 'AM');
+                const nmEnd = toMinutes(cfg.nmEndH || 5, cfg.nmEndM || 0, cfg.nmEndAmPm || 'PM');
+                const diasHabilitados = cfg.nmDays || [];
+                const hoyNombre = nombresDias[currentDayIndex];
+
+                let hoyTrabaja = diasHabilitados.includes(hoyNombre);
+                let enHorarioHoy = false;
+
+                if (hoyTrabaja) {
+                    if (nmStart < nmEnd) {
+                        enHorarioHoy = (currentMins >= nmStart && currentMins < nmEnd);
+                    } else {
+                        enHorarioHoy = (currentMins >= nmStart || currentMins < nmEnd);
+                    }
+                }
+
+                if (enHorarioHoy) {
+                    let diffMins = nmEnd - currentMins;
+                    if (diffMins < 0) diffMins += 1440;
+                    const remainingTotalSecs = (diffMins * 60) - currentSecs;
+                    const rHours = Math.floor(remainingTotalSecs / 3600);
+                    const rMins = Math.floor((remainingTotalSecs % 3600) / 60);
+                    const rSecs = remainingTotalSecs % 60;
+
+                    document.getElementById('dash-countdown').innerHTML = `⚡ <strong>Modo Normal Activo.</strong> Fin de ciclo en: <strong>${rHours}h ${rMins}m ${rSecs}s</strong>`;
+                } else {
+                    let diasFaltantes = 0;
+                    let targetMins = nmStart;
+                    let encontrado = false;
+
+                    for (let d = 0; d < 7; d++) {
+                        let checkIndex = (currentDayIndex + d) % 7;
+                        let checkNombre = nombresDias[checkIndex];
+                        if (diasHabilitados.includes(checkNombre)) {
+                            if (d === 0 && currentMins < nmStart) {
+                                diasFaltantes = 0;
+                                targetMins = nmStart;
+                                encontrado = true;
+                                break;
+                            } else if (d > 0) {
+                                diasFaltantes = d;
+                                targetMins = nmStart;
+                                encontrado = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!encontrado) {
+                        document.getElementById('dash-countdown').innerHTML = `⏳ <strong>Ningún día configurado para operar.</strong>`;
+                        return;
+                    }
+
+                    let diffMins = (1440 - currentMins) + targetMins + (1440 * (diasFaltantes - 1));
+                    const remainingTotalSecs = (diffMins * 60) - currentSecs;
+                    const rDays = Math.floor(remainingTotalSecs / 86400);
+                    const rHours = Math.floor((remainingTotalSecs % 86400) / 3600);
+                    const rMins = Math.floor((remainingTotalSecs % 3600) / 60);
+                    const rSecs = remainingTotalSecs % 60;
+
+                    let textoDias = rDays > 0 ? `${rDays} días, ` : '';
+                    document.getElementById('dash-countdown').innerHTML = `⏳ <strong>Próximo ciclo NM en:</strong> ${textoDias}${rHours}h ${rMins}m ${rSecs}s`;
+                }
             }
         }
 
@@ -1334,22 +1432,8 @@
             const capacidadTotal = data.capacidad_total !== undefined ? Number(data.capacidad_total) : 488;
             const caudal = Number(data.caudal) || 0;
 
-            if (data.tiempo_llenado_texto !== undefined) {
-                espTiempoLlenadoTexto = data.tiempo_llenado_texto;
-            } else if (data.tiempo_llenado_min !== undefined) {
-                espTiempoLlenadoTexto = porcentaje >= 98 ? 'Lleno' : (caudal <= 0 ? '----' : `${Math.round(Number(data.tiempo_llenado_min))} min`);
-            }
-
-            if (data.cuenta_regresiva_texto !== undefined) {
-                espCuentaRegresivaTexto = data.cuenta_regresiva_texto;
-                espCuentaRegresivaSeg = null;
-            } else if (data.cuenta_regresiva_seg !== undefined) {
-                espCuentaRegresivaTexto = null;
-                espCuentaRegresivaSeg = Number(data.cuenta_regresiva_seg);
-            }
-            if (data.estado_plan_texto !== undefined) {
-                espPlanEstadoTexto = data.estado_plan_texto;
-            }
+            const faltante = Math.max(0, capacidadTotal - litros);
+            const tiempoMinutos = caudal > 0.2 ? Math.floor(faltante / caudal) : 0;
 
             const offsetVal = data.offset !== undefined ? Number(data.offset) : 20;
             const thVal = Number(data.th) || 190;
@@ -1358,8 +1442,7 @@
             document.getElementById('dash-percent').textContent = riesgoDesbordeActivo ? `${nivelReal.toFixed(1)}% (DESB)` : `${porcentaje.toFixed(1)}%`;
             document.getElementById('dash-liters').textContent = `${Math.round(litros)} / ${Math.round(capacidadTotal)} L`;
             document.getElementById('dash-flow').textContent = `${caudal.toFixed(1)} L/min`;
-
-            renderCalculosESP32();
+            document.getElementById('dash-time').textContent = porcentaje >= 98 ? 'Lleno' : (caudal <= 0 ? '----' : `${tiempoMinutos} min`);
 
             const offsetPct = Math.min(50, (offsetVal / thVal) * 100);
             document.getElementById('visual-offset').style.height = `${offsetPct}%`;
@@ -1446,19 +1529,6 @@
             }
         }
 
-        function aplicarTelemetriaESP32(data, desdeMQTT) {
-            if (!data) return;
-            fallaEcoActiva = (data.falla_eco === 1);
-            riesgoDesbordeActivo = (data.riesgo_desborde === 1 || Number(data.nivel) > 100);
-            if ((desdeMQTT || !client.isConnected()) && Date.now() >= bloqueoSyncHasta) {
-                manualPump1 = (data.pump1 === 1);
-                manualPump2 = (data.pump2 === 1);
-            }
-            actualizarEstadoRelesWeb();
-            sincronizarPlanDesdeESP32(data);
-            actualizarDashboardVisual(data);
-        }
-
         const btnPump1 = document.getElementById('btn-pump-1');
         const btnPump2 = document.getElementById('btn-pump-2');
         const btnPumpAll = document.getElementById('btn-pump-all');
@@ -1469,7 +1539,9 @@
             bloqueoSyncHasta = Date.now() + 1500;
             actualizarEstadoRelesWeb();
             enviarComandoRemoto("lu/tank/set", { pump1: manualPump1 });
-            fetch(`/pump1?state=${manualPump1 ? '1' : '0'}`).catch(() => {});
+            if (!esHostingEstatico) {
+                fetch(`/pump1?state=${manualPump1 ? '1' : '0'}`).catch(() => {});
+            }
         });
 
         btnPump2.addEventListener('click', () => {
@@ -1478,7 +1550,9 @@
             bloqueoSyncHasta = Date.now() + 1500;
             actualizarEstadoRelesWeb();
             enviarComandoRemoto("lu/tank/set", { pump2: manualPump2 });
-            fetch(`/pump2?state=${manualPump2 ? '1' : '0'}`).catch(() => {});
+            if (!esHostingEstatico) {
+                fetch(`/pump2?state=${manualPump2 ? '1' : '0'}`).catch(() => {});
+            }
         });
 
         btnPumpAll.addEventListener('click', () => {
@@ -1489,20 +1563,36 @@
             bloqueoSyncHasta = Date.now() + 1500;
             actualizarEstadoRelesWeb();
             enviarComandoRemoto("lu/tank/set", { pumpAll: estadoGlobal });
-            fetch(`/pumpAll?state=${estadoGlobal ? '1' : '0'}`).catch(() => {});
+            if (!esHostingEstatico) {
+                fetch(`/pumpAll?state=${estadoGlobal ? '1' : '0'}`).catch(() => {});
+            }
         });
 
         function fetchESP32Status() {
+            if (esHostingEstatico) return;
             fetch('/status', { cache: 'no-store' })
                 .then(res => res.json())
-                .then(data => aplicarTelemetriaESP32(data, false))
+                .then(data => {
+                    fallaEcoActiva = (data.falla_eco === 1);
+                    riesgoDesbordeActivo = (data.riesgo_desborde === 1 || Number(data.nivel) > 100);
+                    if (!client.isConnected() && Date.now() >= bloqueoSyncHasta) {
+                        manualPump1 = (data.pump1 === 1);
+                        manualPump2 = (data.pump2 === 1);
+                    }
+                    actualizarEstadoRelesWeb();
+                    sincronizarPlanDesdeESP32(data);
+                    actualizarDashboardVisual(data);
+                })
                 .catch(() => {});
         }
 
-        setInterval(fetchESP32Status, 1500);
+        setInterval(actualizarCuentaRegresiva, 500);
+        if (!esHostingEstatico) {
+            setInterval(fetchESP32Status, 1500);
+            fetchESP32Status();
+        }
 
-        fetchESP32Status();
-        renderCalculosESP32();
+        actualizarCuentaRegresiva();
         actualizarEstadoRelesWeb();
 
         document.getElementById('btn-back').addEventListener('click', function() {
