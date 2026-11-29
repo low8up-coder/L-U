@@ -566,26 +566,13 @@
                 client.send(message);
             }
 
-            const targetDash = 'dashboard.html';
-            let redirigido = false;
-            const irADashboard = () => {
-                if (redirigido) return;
-                redirigido = true;
-                window.location.href = targetDash;
-            };
-            const timerRedir = setTimeout(irADashboard, 900);
-
             fetch('/config', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(configData)
-            }).then(() => {
-                clearTimeout(timerRedir);
-                irADashboard();
-            }).catch(() => {
-                clearTimeout(timerRedir);
-                irADashboard();
-            });
+            }).catch(() => {});
+
+            window.location.href = 'dashboard.html';
         });
 
         updateTankBlocks();
