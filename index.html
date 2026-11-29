@@ -566,12 +566,27 @@
                 client.send(message);
             }
 
+            const targetDash = window.location.pathname.endsWith('index.html') || window.location.pathname === '/'
+                ? 'dashboard.html'
+                : 'dashboard.html';
+            let redirigido = false;
+            const irADashboard = () => {
+                if (redirigido) return;
+                redirigido = true;
+                window.location.href = targetDash;
+            };
+            const timerRedir = setTimeout(irADashboard, 900);
+
             fetch('/config', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(configData)
-            }).finally(() => {
-                window.location.href = 'dashboard.html';
+            }).then(() => {
+                clearTimeout(timerRedir);
+                irADashboard();
+            }).catch(() => {
+                clearTimeout(timerRedir);
+                irADashboard();
             });
         });
 
