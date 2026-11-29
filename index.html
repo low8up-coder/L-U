@@ -427,23 +427,45 @@
         tankSelect.addEventListener('change', updateTankBlocks);
         modelSelect.addEventListener('change', updateModelFields);
 
+        function aplicarValoresGuardados(c) {
+            if (!c) return;
+            if (c.model) {
+                modelSelect.value = c.model;
+                updateModelFields();
+            }
+            if (c.tank) {
+                tankSelect.value = c.tank;
+                updateTankBlocks();
+            }
+            if (c.th !== undefined) document.getElementById('th').value = c.th;
+            if (c.offset !== undefined) document.getElementById('offset').value = c.offset;
+            if (c.radio_cilindro !== undefined) document.getElementById('radio_cilindro').value = c.radio_cilindro;
+            if (c.lado_cuadrado !== undefined) document.getElementById('lado_cuadrado').value = c.lado_cuadrado;
+            if (c.ancho_rect !== undefined) document.getElementById('ancho_rect').value = c.ancho_rect;
+            if (c.largo_rect !== undefined) document.getElementById('largo_rect').value = c.largo_rect;
+            if (c.radio_inf_cono !== undefined) document.getElementById('radio_inf_cono').value = c.radio_inf_cono;
+            if (c.radio_sup_cono !== undefined) document.getElementById('radio_sup_cono').value = c.radio_sup_cono;
+
+            if (c.pumpAlternateHours !== undefined) document.getElementById('pump-alternate-hours').value = c.pumpAlternateHours;
+            if (c.pumpAlternateMinutes !== undefined) document.getElementById('pump-alternate-minutes').value = formatMin(c.pumpAlternateMinutes);
+        }
+
         fetch('/status')
             .then(res => res.json())
             .then(data => {
-                if (data.tank) {
-                    tankSelect.value = data.tank;
-                    if (data.th) document.getElementById('th').value = data.th;
-                    if (data.offset !== undefined) document.getElementById('offset').value = data.offset;
-                    updateTankBlocks();
+                let merged = {};
+                const localCfg = localStorage.getItem('lu_tank_config');
+                if (localCfg) {
+                    try { merged = Object.assign(merged, JSON.parse(localCfg)); } catch (e) {}
                 }
+                if (data) {
+                    merged = Object.assign(merged, data);
+                }
+                aplicarValoresGuardados(merged);
             }).catch(() => {
                 const localCfg = localStorage.getItem('lu_tank_config');
                 if (localCfg) {
-                    let c = JSON.parse(localCfg);
-                    if (c.tank) tankSelect.value = c.tank;
-                    if (c.th) document.getElementById('th').value = c.th;
-                    if (c.offset !== undefined) document.getElementById('offset').value = c.offset;
-                    updateTankBlocks();
+                    try { aplicarValoresGuardados(JSON.parse(localCfg)); } catch (e) {}
                 }
             });
 

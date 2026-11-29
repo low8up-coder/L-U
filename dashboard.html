@@ -41,8 +41,70 @@
             border: 1px solid rgba(255, 255, 255, 0.06);
         }
 
-        h2 { margin: 0 0 6px 0; text-align: center; font-size: 1.5rem; }
-        .subtitle { text-align: center; color: var(--text-muted); font-size: 0.85rem; margin-bottom: 24px; }
+        .header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+
+        h2 { margin: 0; font-size: 1.45rem; }
+        .subtitle { text-align: center; color: var(--text-muted); font-size: 0.85rem; margin-bottom: 14px; }
+
+        .btn-notif {
+            background-color: var(--card-inner);
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            border-radius: 8px;
+            padding: 5px 9px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.2s;
+        }
+        .btn-notif.enabled {
+            background-color: rgba(16, 185, 129, 0.18);
+            border-color: var(--success-color);
+            color: #6ee7b7;
+        }
+        .btn-notif.muted {
+            background-color: rgba(245, 158, 11, 0.15);
+            border-color: var(--warning-color);
+            color: #fcd34d;
+        }
+
+        .alert-banner {
+            display: none;
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin-bottom: 12px;
+            font-size: 0.82rem;
+            font-weight: 700;
+            line-height: 1.35;
+        }
+        .alert-banner.active { display: block; }
+        .alert-danger {
+            background-color: rgba(239, 68, 68, 0.16);
+            border: 1px solid var(--danger-color);
+            color: #fca5a5;
+        }
+        .alert-warning {
+            background-color: rgba(245, 158, 11, 0.16);
+            border: 1px solid var(--warning-color);
+            color: #fcd34d;
+        }
+        .alert-info {
+            background-color: rgba(59, 130, 246, 0.16);
+            border: 1px solid var(--accent-color);
+            color: #93c5fd;
+        }
+        .alert-success {
+            background-color: rgba(16, 185, 129, 0.16);
+            border: 1px solid var(--success-color);
+            color: #6ee7b7;
+        }
 
         .tank-visual {
             background-color: var(--card-inner);
@@ -66,6 +128,10 @@
             background: linear-gradient(180deg, rgba(59, 130, 246, 0.85) 0%, rgba(37, 99, 235, 0.95) 100%);
             transition: height 0.5s ease;
             z-index: 1;
+        }
+
+        .water-fill.overflow {
+            background: linear-gradient(180deg, rgba(239, 68, 68, 0.85) 0%, rgba(185, 28, 28, 0.95) 100%);
         }
 
         .offset-zone {
@@ -135,6 +201,7 @@
         }
         .status-trabajo { background-color: rgba(16, 185, 129, 0.2); color: var(--success-color); border: 1px solid var(--success-color); }
         .status-descanso { background-color: rgba(239, 68, 68, 0.2); color: var(--danger-color); border: 1px solid var(--danger-color); }
+        .status-bloqueado { background-color: rgba(245, 158, 11, 0.2); color: var(--warning-color); border: 1px solid var(--warning-color); }
 
         .plan-box {
             background-color: rgba(59, 130, 246, 0.1);
@@ -247,6 +314,11 @@
             width: 100%;
             transition: all 0.2s;
         }
+        .btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
         .pump-off { background-color: var(--success-color); color: #064e3b; }
         .pump-on { background-color: var(--danger-color); color: white; box-shadow: 0 0 10px rgba(239, 68, 68, 0.4); }
 
@@ -269,8 +341,24 @@
 
     <div class="container">
         <div class="card">
-            <h2>L&amp;U Monitor</h2>
+            <div class="header-row">
+                <h2>L&amp;U Monitor</h2>
+                <button type="button" id="btn-notif" class="btn-notif">🔔 Alertas: OFF</button>
+            </div>
             <div class="subtitle" id="dash-tank-type">Conectando con ESP32 / Nube...</div>
+
+            <div id="alert-echo" class="alert-banner alert-danger">
+                DIAG: SIN ECHO — Revisar cableado TRIG/ECHO. Bombas bloqueadas por seguridad.
+            </div>
+            <div id="alert-overflow" class="alert-banner alert-danger">
+                RIESGO DE DESBORDAMIENTO (&gt;100%) — Zona muerta superior alcanzada. Bombas bloqueadas.
+            </div>
+            <div id="alert-full" class="alert-banner alert-success">
+                TANQUE LLENO (&ge;98%) — Nivel máximo operativo alcanzado.
+            </div>
+            <div id="alert-empty" class="alert-banner alert-warning">
+                TANQUE VACÍO (&le;10%) — Nivel bajo detectado en el estanque.
+            </div>
 
             <div class="tank-visual">
                 <div class="offset-zone" id="visual-offset" style="height: 10%;">Zona Muerta (Offset)</div>
@@ -442,6 +530,199 @@
         let reconnectTimer = null;
         let bloqueoSyncHasta = 0;
 
+        let fallaEcoActiva = false;
+        let riesgoDesbordeActivo = false;
+        let tanqueLlenoActivo = false;
+        let tanqueVacioActivo = false;
+
+        // Umbrales y estado de notificaciones con histeresis/cooldown anti-spam
+        const UMBRAL_LLENO = 98;
+        const HISTERESIS_LLENO = 90;
+        const UMBRAL_VACIO = 10;
+        const HISTERESIS_VACIO = 18;
+        const COOLDOWN_DESBORDE_MS = 60000;
+
+        let notifHabilitadas = localStorage.getItem('lu_notif_enabled') === 'true';
+        let estadoNotif = {
+            llenoNotificado: false,
+            vacioNotificado: false,
+            ultimoDesbordeMs: 0
+        };
+        let audioCtx = null;
+
+        function actualizarBotonNotificaciones() {
+            const btn = document.getElementById('btn-notif');
+            if (!('Notification' in window)) {
+                btn.textContent = '🔕 Sin soporte';
+                btn.className = 'btn-notif muted';
+                return;
+            }
+            if (Notification.permission === 'denied') {
+                btn.textContent = '🚫 Bloqueadas';
+                btn.className = 'btn-notif muted';
+                return;
+            }
+            if (notifHabilitadas && Notification.permission === 'granted') {
+                btn.textContent = '🔔 Alertas: ON';
+                btn.className = 'btn-notif enabled';
+            } else {
+                btn.textContent = '🔔 Alertas: OFF';
+                btn.className = 'btn-notif';
+            }
+        }
+
+        function reproducirAlertaSonora(tipo) {
+            try {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContextClass) return;
+                if (!audioCtx) audioCtx = new AudioContextClass();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (tipo === 'desborde') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+                    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+                    osc.frequency.setValueAtTime(660, audioCtx.currentTime + 0.14);
+                    osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.28);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.45);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.45);
+                } else {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(tipo === 'lleno' ? 740 : 440, audioCtx.currentTime);
+                    gain.gain.setValueAtTime(0.09, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.3);
+                }
+            } catch (e) {}
+        }
+
+        function dispararNotificacionSistema(tag, titulo, cuerpo, tipoSonido) {
+            reproducirAlertaSonora(tipoSonido);
+
+            if (!notifHabilitadas || !('Notification' in window)) return;
+            if (Notification.permission !== 'granted') return;
+
+            try {
+                const n = new Notification(titulo, {
+                    body: cuerpo,
+                    tag: tag,
+                    renotify: true,
+                    requireInteraction: tipoSonido === 'desborde'
+                });
+                n.onclick = function() {
+                    window.focus();
+                    this.close();
+                };
+            } catch (e) {
+                console.warn("Error enviando Notification:", e);
+            }
+        }
+
+        function evaluarEventosNotificacion(nivelReal, litros, capacidadTotal) {
+            if (fallaEcoActiva) {
+                tanqueLlenoActivo = false;
+                tanqueVacioActivo = false;
+                return;
+            }
+
+            const ahora = Date.now();
+            const litrosRedondeados = Math.round(litros);
+            const capRedondeada = Math.round(capacidadTotal);
+
+            // 1. Riesgo de desbordamiento (>100% o bandera ESP32)
+            if (riesgoDesbordeActivo) {
+                if (ahora - estadoNotif.ultimoDesbordeMs >= COOLDOWN_DESBORDE_MS) {
+                    estadoNotif.ultimoDesbordeMs = ahora;
+                    dispararNotificacionSistema(
+                        'lu-desborde',
+                        '⚠️ RIESGO DE DESBORDAMIENTO',
+                        `Nivel en ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L). Bombas bloqueadas por seguridad.`,
+                        'desborde'
+                    );
+                }
+            }
+
+            // 2. Tanque lleno (>= 98% con re-armado por debajo de 90%)
+            if (!riesgoDesbordeActivo && nivelReal >= UMBRAL_LLENO) {
+                tanqueLlenoActivo = true;
+                if (!estadoNotif.llenoNotificado) {
+                    estadoNotif.llenoNotificado = true;
+                    dispararNotificacionSistema(
+                        'lu-lleno',
+                        '✅ TANQUE LLENO',
+                        `El estanque alcanzó ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
+                        'lleno'
+                    );
+                }
+            } else if (nivelReal < HISTERESIS_LLENO) {
+                tanqueLlenoActivo = false;
+                estadoNotif.llenoNotificado = false;
+            } else if (nivelReal < UMBRAL_LLENO) {
+                tanqueLlenoActivo = false;
+            }
+
+            // 3. Tanque vacío (<= 10% con re-armado por encima de 18%)
+            if (nivelReal <= UMBRAL_VACIO) {
+                tanqueVacioActivo = true;
+                if (!estadoNotif.vacioNotificado) {
+                    estadoNotif.vacioNotificado = true;
+                    dispararNotificacionSistema(
+                        'lu-vacio',
+                        '🪫 TANQUE VACÍO / NIVEL BAJO',
+                        `El estanque bajó a ${nivelReal.toFixed(1)}% (${litrosRedondeados}/${capRedondeada} L).`,
+                        'vacio'
+                    );
+                }
+            } else if (nivelReal > HISTERESIS_VACIO) {
+                tanqueVacioActivo = false;
+                estadoNotif.vacioNotificado = false;
+            } else if (nivelReal > UMBRAL_VACIO) {
+                tanqueVacioActivo = false;
+            }
+        }
+
+        document.getElementById('btn-notif').addEventListener('click', function() {
+            if (!('Notification' in window)) {
+                alert('Tu navegador no soporta notificaciones del sistema.');
+                return;
+            }
+            if (Notification.permission === 'denied') {
+                alert('Las notificaciones están bloqueadas en la configuración del navegador para este sitio.');
+                return;
+            }
+
+            if (Notification.permission !== 'granted') {
+                Notification.requestPermission().then(permiso => {
+                    notifHabilitadas = (permiso === 'granted');
+                    localStorage.setItem('lu_notif_enabled', String(notifHabilitadas));
+                    actualizarBotonNotificaciones();
+                    if (notifHabilitadas) {
+                        reproducirAlertaSonora('lleno');
+                        new Notification('L&U Monitor', {
+                            body: 'Notificaciones activadas para Tanque Lleno, Tanque Vacío y Riesgo de Desbordamiento.',
+                            tag: 'lu-test'
+                        });
+                    }
+                });
+            } else {
+                notifHabilitadas = !notifHabilitadas;
+                localStorage.setItem('lu_notif_enabled', String(notifHabilitadas));
+                actualizarBotonNotificaciones();
+                if (notifHabilitadas) {
+                    reproducirAlertaSonora('lleno');
+                }
+            }
+        });
+
+        actualizarBotonNotificaciones();
+
         client.onConnectionLost = function(responseObject) {
             if (responseObject.errorCode !== 0) {
                 console.warn("MQTT desconectado:", responseObject.errorMessage);
@@ -453,11 +734,13 @@
             if (message.destinationName === "lu/tank/telemetry") {
                 try {
                     let data = JSON.parse(message.payloadString);
+                    fallaEcoActiva = (data.falla_eco === 1);
+                    riesgoDesbordeActivo = (data.riesgo_desborde === 1 || Number(data.nivel) > 100);
                     if (Date.now() >= bloqueoSyncHasta) {
                         manualPump1 = (data.pump1 === 1);
                         manualPump2 = (data.pump2 === 1);
-                        actualizarEstadoRelesWeb();
                     }
+                    actualizarEstadoRelesWeb();
                     sincronizarPlanDesdeESP32(data);
                     actualizarDashboardVisual(data);
                 } catch(e) {
@@ -947,40 +1230,88 @@
             }
         }
 
+        function actualizarAlertasSeguridad() {
+            const alertEcho = document.getElementById('alert-echo');
+            const alertOverflow = document.getElementById('alert-overflow');
+            const alertFull = document.getElementById('alert-full');
+            const alertEmpty = document.getElementById('alert-empty');
+
+            alertEcho.classList.toggle('active', fallaEcoActiva);
+            alertOverflow.classList.toggle('active', !fallaEcoActiva && riesgoDesbordeActivo);
+            alertFull.classList.toggle('active', !fallaEcoActiva && !riesgoDesbordeActivo && tanqueLlenoActivo);
+            alertEmpty.classList.toggle('active', !fallaEcoActiva && tanqueVacioActivo);
+        }
+
         function actualizarDashboardVisual(data) {
-            const porcentaje = Math.min(100, Math.max(0, data.nivel));
-            const litros = data.litros;
-            const capacidadTotal = data.capacidad_total !== undefined ? data.capacidad_total : 488;
-            const caudal = data.caudal;
+            const nivelReal = Number(data.nivel) || 0;
+            const porcentaje = Math.min(100, Math.max(0, nivelReal));
+            const litros = Number(data.litros) || 0;
+            const capacidadTotal = data.capacidad_total !== undefined ? Number(data.capacidad_total) : 488;
+            const caudal = Number(data.caudal) || 0;
 
             const faltante = Math.max(0, capacidadTotal - litros);
-            const tiempoMinutos = caudal > 0.2 ? Math.ceil(faltante / caudal) : 0;
+            const tiempoMinutos = caudal > 0.2 ? Math.floor(faltante / caudal) : 0;
 
-            const offsetVal = data.offset !== undefined ? data.offset : 20;
-            const thVal = data.th || 190;
+            const offsetVal = data.offset !== undefined ? Number(data.offset) : 20;
+            const thVal = Number(data.th) || 190;
 
             document.getElementById('dash-tank-type').textContent = `${tankNames[data.tank] || 'Estanque'} • Offset: ${offsetVal} cm`;
-            document.getElementById('dash-percent').textContent = `${porcentaje.toFixed(1)}%`;
+            document.getElementById('dash-percent').textContent = riesgoDesbordeActivo ? `${nivelReal.toFixed(1)}% (DESB)` : `${porcentaje.toFixed(1)}%`;
             document.getElementById('dash-liters').textContent = `${Math.round(litros)} / ${Math.round(capacidadTotal)} L`;
             document.getElementById('dash-flow').textContent = `${caudal.toFixed(1)} L/min`;
-            document.getElementById('dash-time').textContent = porcentaje >= 98 ? 'Lleno' : (caudal == 0 ? '----' : `${tiempoMinutos} min`);
+            document.getElementById('dash-time').textContent = porcentaje >= 98 ? 'Lleno' : (caudal <= 0 ? '----' : `${tiempoMinutos} min`);
 
             const offsetPct = Math.min(50, (offsetVal / thVal) * 100);
             document.getElementById('visual-offset').style.height = `${offsetPct}%`;
 
+            const waterEl = document.getElementById('visual-water');
             const usableHeight = 100 - offsetPct;
-            document.getElementById('visual-water').style.height = `${(porcentaje / 100) * usableHeight}%`;
+            waterEl.style.height = `${(porcentaje / 100) * usableHeight}%`;
+            if (riesgoDesbordeActivo) {
+                waterEl.classList.add('overflow');
+            } else {
+                waterEl.classList.remove('overflow');
+            }
+
+            evaluarEventosNotificacion(nivelReal, litros, capacidadTotal);
+            actualizarAlertasSeguridad();
         }
 
         let manualPump1 = false;
         let manualPump2 = false;
 
         function actualizarEstadoRelesWeb() {
+            const bloqueadoPorSeguridad = fallaEcoActiva || riesgoDesbordeActivo;
+            if (bloqueadoPorSeguridad) {
+                manualPump1 = false;
+                manualPump2 = false;
+            }
+
             const r1State = document.getElementById('pump-1-state');
             const r2State = document.getElementById('pump-2-state');
             const btnPump1 = document.getElementById('btn-pump-1');
             const btnPump2 = document.getElementById('btn-pump-2');
             const btnPumpAll = document.getElementById('btn-pump-all');
+
+            btnPump1.disabled = bloqueadoPorSeguridad;
+            btnPump2.disabled = bloqueadoPorSeguridad;
+            btnPumpAll.disabled = bloqueadoPorSeguridad;
+
+            if (bloqueadoPorSeguridad) {
+                r1State.textContent = 'Bloqueado';
+                r1State.className = 'pump-status status-bloqueado';
+                btnPump1.className = 'btn pump-off';
+                btnPump1.textContent = '🔒 Bomba 1: Bloq.';
+
+                r2State.textContent = 'Bloqueado';
+                r2State.className = 'pump-status status-bloqueado';
+                btnPump2.className = 'btn pump-off';
+                btnPump2.textContent = '🔒 Bomba 2: Bloq.';
+
+                btnPumpAll.className = 'btn pump-off';
+                btnPumpAll.textContent = '🔒 Bombas Bloqueadas por Seguridad';
+                return;
+            }
 
             if (manualPump1) {
                 r1State.textContent = 'Manual (ON)';
@@ -1020,6 +1351,7 @@
         const btnPumpAll = document.getElementById('btn-pump-all');
 
         btnPump1.addEventListener('click', () => {
+            if (fallaEcoActiva || riesgoDesbordeActivo) return;
             manualPump1 = !manualPump1;
             bloqueoSyncHasta = Date.now() + 1500;
             actualizarEstadoRelesWeb();
@@ -1028,6 +1360,7 @@
         });
 
         btnPump2.addEventListener('click', () => {
+            if (fallaEcoActiva || riesgoDesbordeActivo) return;
             manualPump2 = !manualPump2;
             bloqueoSyncHasta = Date.now() + 1500;
             actualizarEstadoRelesWeb();
@@ -1036,6 +1369,7 @@
         });
 
         btnPumpAll.addEventListener('click', () => {
+            if (fallaEcoActiva || riesgoDesbordeActivo) return;
             const estadoGlobal = !(manualPump1 && manualPump2);
             manualPump1 = estadoGlobal;
             manualPump2 = estadoGlobal;
@@ -1049,11 +1383,13 @@
             fetch('/status', { cache: 'no-store' })
                 .then(res => res.json())
                 .then(data => {
+                    fallaEcoActiva = (data.falla_eco === 1);
+                    riesgoDesbordeActivo = (data.riesgo_desborde === 1 || Number(data.nivel) > 100);
                     if (!client.isConnected() && Date.now() >= bloqueoSyncHasta) {
                         manualPump1 = (data.pump1 === 1);
                         manualPump2 = (data.pump2 === 1);
-                        actualizarEstadoRelesWeb();
                     }
+                    actualizarEstadoRelesWeb();
                     sincronizarPlanDesdeESP32(data);
                     actualizarDashboardVisual(data);
                 })
@@ -1068,7 +1404,7 @@
         actualizarEstadoRelesWeb();
 
         document.getElementById('btn-back').addEventListener('click', function() {
-            const confirmar = confirm("¡ADVERTENCIA DE SEGURIDAD!\n\nSi vuelves a la configuración perderás la sesión actual. Introducir parámetros geométricos o de presión incorrectos podría dañar el sistema o hacer trabajar la bomba en seco.\n\n¿Estás seguro de que deseas continuar?");
+            const confirmar = confirm("¡ADVERTENCIA DE SEGURIDAD!\n\nSi vuelves a la configuración perderás la sesión actual. Introducir parámetros geométricos o de operación incorrectos podría dañar el sistema o hacer trabajar las bombas en seco o con riesgo de desborde.\n\n¿Estás seguro de que deseas continuar?");
             if (confirmar) {
                 window.location.href = 'index.html';
             }
