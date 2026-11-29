@@ -650,7 +650,19 @@
             toast.classList.add('active');
         }
 
+        function vibrarDispositivo(tipoSonido) {
+            try {
+                if ('vibrate' in navigator) {
+                    if (tipoSonido === 'desborde') navigator.vibrate([250, 120, 250, 120, 350]);
+                    else navigator.vibrate([180, 90, 180]);
+                }
+            } catch (e) {}
+        }
+
         function dispararNotificacionSistema(tag, titulo, cuerpo, tipoSonido) {
+            reproducirAlertaSonora(tipoSonido);
+            vibrarDispositivo(tipoSonido);
+
             if (!notifHabilitadas || !('Notification' in window)) return;
             if (Notification.permission !== 'granted') return;
 
