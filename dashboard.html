@@ -575,10 +575,16 @@
             document.addEventListener(evtName, desbloquearAudioContext, { passive: true });
         });
 
+        let ultimaVozMs = 0;
         function anunciarPorVoz(texto) {
             try {
                 if (!('speechSynthesis' in window)) return;
-                window.speechSynthesis.cancel();
+                const ahora = Date.now();
+                if (ahora - ultimaVozMs < 1500) return;
+                ultimaVozMs = ahora;
+                if (window.speechSynthesis.paused) {
+                    window.speechSynthesis.resume();
+                }
                 const utter = new SpeechSynthesisUtterance(texto);
                 utter.lang = 'es-ES';
                 utter.rate = 1.05;
@@ -609,38 +615,47 @@
             }
         }
 
+        function programarNotasAudio(ctx, tipo) {
+            const ahora = ctx.currentTime + 0.02;
+            const notas = tipo === 'desborde'
+                ? [980, 720, 980, 720, 1120]
+                : (tipo === 'lleno' ? [587.33, 783.99, 1046.5] : [440, 349.23, 293.66]);
+
+            const duracionPaso = tipo === 'desborde' ? 0.12 : 0.16;
+
+            notas.forEach((freq, idx) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                osc.type = tipo === 'desborde' ? 'sawtooth' : 'triangle';
+                const t0 = ahora + (idx * duracionPaso);
+                osc.frequency.setValueAtTime(freq, t0);
+                gain.gain.setValueAtTime(0.001, t0);
+                gain.gain.linearRampToValueAtTime(tipo === 'desborde' ? 0.25 : 0.2, t0 + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.001, t0 + duracionPaso - 0.01);
+
+                osc.start(t0);
+                osc.stop(t0 + duracionPaso);
+            });
+        }
+
         function reproducirAlertaSonora(tipo) {
             try {
                 const AudioContextClass = window.AudioContext || window.webkitAudioContext;
                 if (!AudioContextClass) return;
                 if (!audioCtx) audioCtx = new AudioContextClass();
+
                 if (audioCtx.state === 'suspended') {
-                    audioCtx.resume().catch(() => {});
+                    audioCtx.resume().then(() => {
+                        audioDesbloqueado = true;
+                        programarNotasAudio(audioCtx, tipo);
+                    }).catch(() => {});
+                    return;
                 }
 
-                const ahora = audioCtx.currentTime;
-                const notas = tipo === 'desborde'
-                    ? [980, 720, 980, 720, 1120]
-                    : (tipo === 'lleno' ? [587.33, 783.99, 1046.5] : [440, 349.23, 293.66]);
-
-                const duracionPaso = tipo === 'desborde' ? 0.12 : 0.16;
-
-                notas.forEach((freq, idx) => {
-                    const osc = audioCtx.createOscillator();
-                    const gain = audioCtx.createGain();
-                    osc.connect(gain);
-                    gain.connect(audioCtx.destination);
-
-                    osc.type = tipo === 'desborde' ? 'sawtooth' : 'triangle';
-                    const t0 = ahora + (idx * duracionPaso);
-                    osc.frequency.setValueAtTime(freq, t0);
-                    gain.gain.setValueAtTime(0.001, t0);
-                    gain.gain.linearRampToValueAtTime(tipo === 'desborde' ? 0.25 : 0.2, t0 + 0.02);
-                    gain.gain.exponentialRampToValueAtTime(0.001, t0 + duracionPaso - 0.01);
-
-                    osc.start(t0);
-                    osc.stop(t0 + duracionPaso);
-                });
+                programarNotasAudio(audioCtx, tipo);
             } catch (e) {}
         }
 
