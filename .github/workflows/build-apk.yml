@@ -25,21 +25,24 @@ jobs:
         with:
           packages: "platform-tools"
 
-      - name: Preparar carpeta web
+      - name: Preparar web y logo
         run: |
-          mkdir -p www
-          if [ -f "dashboard.html" ]; then
-            cp dashboard.html www/index.html
-          elif [ -f "index.html" ]; then
-            cp index.html www/index.html
+          mkdir -p www assets
+          cp dashboard.html www/index.html
+          if [ -f "logo.png" ]; then
+            cp logo.png assets/icon.png
+            cp logo.png assets/splash.png
           fi
 
       - name: Compilar APK
         run: |
           npm init -y
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android @capacitor/local-notifications @capacitor/assets
           npx cap init "L&U Monitor" "com.luyengineering.monitor" --web-dir=www
           npx cap add android
+          if [ -f "assets/icon.png" ]; then
+            npx capacitor-assets generate --android
+          fi
           npx cap sync android
           cat << 'EOF' >> android/app/build.gradle
 
@@ -55,7 +58,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Subir APK para descargar
+      - name: Subir APK
         uses: actions/upload-artifact@v4
         with:
           name: lu-monitor-apk
