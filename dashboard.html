@@ -1301,64 +1301,60 @@
         });
 
         function toMinutes(h, m, ampm) {
-            let hour = parseInt(h, 10);
-            if (ampm === 'PM' && hour < 12) hour += 12;
-            if (ampm === 'AM' && hour === 12) hour = 0;
-            return hour * 60 + parseInt(m, 10);
+            let hour = parseInt(h, 10) || 0;
+            const upper = String(ampm || '').toUpperCase();
+            if (upper === 'PM' && hour < 12) hour += 12;
+            if (upper === 'AM' && hour === 12) hour = 0;
+            return hour * 60 + (parseInt(m, 10) || 0);
         }
 
         const nombresDias = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
         function actualizarCuentaRegresiva() {
+            const countdownEl = document.getElementById('dash-countdown');
+            if (!countdownEl) return;
+
             const ahora = new Date();
             const currentDayIndex = ahora.getDay();
             const currentMins = ahora.getHours() * 60 + ahora.getMinutes();
             const currentSecs = ahora.getSeconds();
 
-            let targetMins = 0;
-            let estadoActual = '';
-
             if (cfg.model === 'presion') {
-                const restStart = toMinutes(cfg.restStartH, cfg.restStartM, cfg.restStartAmPm);
-                const restEnd = toMinutes(cfg.restEndH, cfg.restEndM, cfg.restEndAmPm);
+                const restStart = toMinutes(cfg.restStartH ?? 12, cfg.restStartM ?? 0, cfg.restStartAmPm || 'AM');
+                const restEnd = toMinutes(cfg.restEndH ?? 5, cfg.restEndM ?? 0, cfg.restEndAmPm || 'AM');
 
                 let enDescanso = false;
                 if (restStart < restEnd) {
                     enDescanso = (currentMins >= restStart && currentMins < restEnd);
-                } else {
+                } else if (restStart > restEnd) {
                     enDescanso = (currentMins >= restStart || currentMins < restEnd);
                 }
 
-                if (enDescanso) {
-                    estadoActual = '🌙 En Descanso. Trabajo en:';
-                    targetMins = restEnd;
-                } else {
-                    estadoActual = '⚡ En Trabajo. Descanso en:';
-                    targetMins = restStart;
-                }
+                const estadoActual = enDescanso ? '🌙 En Descanso. Trabajo en:' : '⚡ En Trabajo. Descanso en:';
+                const targetMins = enDescanso ? restEnd : restStart;
 
                 let diffMins = targetMins - currentMins;
                 if (diffMins < 0) diffMins += 1440;
 
-                const remainingTotalSecs = (diffMins * 60) - currentSecs;
+                const remainingTotalSecs = Math.max(0, (diffMins * 60) - currentSecs);
                 const rHours = Math.floor(remainingTotalSecs / 3600);
                 const rMins = Math.floor((remainingTotalSecs % 3600) / 60);
                 const rSecs = remainingTotalSecs % 60;
 
-                document.getElementById('dash-countdown').innerHTML = `${estadoActual} <strong>${rHours}h ${rMins}m ${rSecs}s</strong>`;
+                countdownEl.innerHTML = `${estadoActual} <strong>${rHours}h ${formatMin(rMins)}m ${formatMin(rSecs)}s</strong>`;
             } else {
-                const nmStart = toMinutes(cfg.nmStartH || 8, cfg.nmStartM || 0, cfg.nmStartAmPm || 'AM');
-                const nmEnd = toMinutes(cfg.nmEndH || 5, cfg.nmEndM || 0, cfg.nmEndAmPm || 'PM');
-                const diasHabilitados = cfg.nmDays || [];
+                const nmStart = toMinutes(cfg.nmStartH ?? 8, cfg.nmStartM ?? 0, cfg.nmStartAmPm || 'AM');
+                const nmEnd = toMinutes(cfg.nmEndH ?? 5, cfg.nmEndM ?? 0, cfg.nmEndAmPm || 'PM');
+                const diasHabilitados = Array.isArray(cfg.nmDays) ? cfg.nmDays : [];
                 const hoyNombre = nombresDias[currentDayIndex];
 
-                let hoyTrabaja = diasHabilitados.includes(hoyNombre);
+                const hoyTrabaja = diasHabilitados.includes(hoyNombre);
                 let enHorarioHoy = false;
 
                 if (hoyTrabaja) {
                     if (nmStart < nmEnd) {
                         enHorarioHoy = (currentMins >= nmStart && currentMins < nmEnd);
-                    } else {
+                    } else if (nmStart > nmEnd) {
                         enHorarioHoy = (currentMins >= nmStart || currentMins < nmEnd);
                     }
                 }
@@ -1366,20 +1362,20 @@
                 if (enHorarioHoy) {
                     let diffMins = nmEnd - currentMins;
                     if (diffMins < 0) diffMins += 1440;
-                    const remainingTotalSecs = (diffMins * 60) - currentSecs;
+                    const remainingTotalSecs = Math.max(0, (diffMins * 60) - currentSecs);
                     const rHours = Math.floor(remainingTotalSecs / 3600);
                     const rMins = Math.floor((remainingTotalSecs % 3600) / 60);
                     const rSecs = remainingTotalSecs % 60;
 
-                    document.getElementById('dash-countdown').innerHTML = `⚡ <strong>Modo Normal Activo.</strong> Fin de ciclo en: <strong>${rHours}h ${rMins}m ${rSecs}s</strong>`;
+                    countdownEl.innerHTML = `⚡ <strong>Modo Normal Activo.</strong> Fin de ciclo en: <strong>${rHours}h ${formatMin(rMins)}m ${formatMin(rSecs)}s</strong>`;
                 } else {
                     let diasFaltantes = 0;
                     let targetMins = nmStart;
                     let encontrado = false;
 
                     for (let d = 0; d < 7; d++) {
-                        let checkIndex = (currentDayIndex + d) % 7;
-                        let checkNombre = nombresDias[checkIndex];
+                        const checkIndex = (currentDayIndex + d) % 7;
+                        const checkNombre = nombresDias[checkIndex];
                         if (diasHabilitados.includes(checkNombre)) {
                             if (d === 0 && currentMins < nmStart) {
                                 diasFaltantes = 0;
@@ -1396,22 +1392,26 @@
                     }
 
                     if (!encontrado) {
-                        document.getElementById('dash-countdown').innerHTML = `⏳ <strong>Ningún día configurado para operar.</strong>`;
+                        countdownEl.innerHTML = `⏳ <strong>Ningún día configurado para operar.</strong>`;
                         return;
                     }
 
-                    let diffMins = (1440 - currentMins) + targetMins + (1440 * (diasFaltantes - 1));
-                    const remainingTotalSecs = (diffMins * 60) - currentSecs;
+                    const diffMins = (1440 - currentMins) + targetMins + (1440 * Math.max(0, diasFaltantes - 1));
+                    const remainingTotalSecs = Math.max(0, (diffMins * 60) - currentSecs);
                     const rDays = Math.floor(remainingTotalSecs / 86400);
                     const rHours = Math.floor((remainingTotalSecs % 86400) / 3600);
                     const rMins = Math.floor((remainingTotalSecs % 3600) / 60);
                     const rSecs = remainingTotalSecs % 60;
 
-                    let textoDias = rDays > 0 ? `${rDays} días, ` : '';
-                    document.getElementById('dash-countdown').innerHTML = `⏳ <strong>Próximo ciclo NM en:</strong> ${textoDias}${rHours}h ${rMins}m ${rSecs}s`;
+                    const textoDias = rDays > 0 ? `${rDays} días, ` : '';
+                    countdownEl.innerHTML = `⏳ <strong>Próximo ciclo NM en:</strong> ${textoDias}${rHours}h ${formatMin(rMins)}m ${formatMin(rSecs)}s`;
                 }
             }
         }
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) actualizarCuentaRegresiva();
+        });
 
         function actualizarAlertasSeguridad() {
             const alertEcho = document.getElementById('alert-echo');
