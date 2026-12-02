@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>L&U Monitor - Dashboard</title>
+    <title>L&amp;U Monitor - Dashboard</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js" type="text/javascript"></script>
     <style>
         :root {
@@ -50,7 +50,24 @@
         }
 
         h2 { margin: 0; font-size: 1.45rem; }
-        .subtitle { text-align: center; color: var(--text-muted); font-size: 0.85rem; margin-bottom: 14px; }
+        .subtitle { text-align: center; color: var(--text-muted); font-size: 0.85rem; margin-bottom: 10px; }
+
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .voice-interval-select {
+            background-color: var(--card-inner);
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            border-radius: 8px;
+            padding: 5px 7px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
 
         .btn-notif {
             background-color: var(--card-inner);
@@ -343,7 +360,13 @@
         <div class="card">
             <div class="header-row">
                 <h2>L&amp;U Monitor</h2>
-                <button type="button" id="btn-notif" class="btn-notif">🔔 Recibir alertas</button>
+                <div class="header-controls">
+                    <select id="voice-interval" class="voice-interval-select" title="Frecuencia de alertas de voz">
+                        <option value="30">Voz: 30 min</option>
+                        <option value="60">Voz: 1 hora</option>
+                    </select>
+                    <button type="button" id="btn-notif" class="btn-notif">🔔 Recibir alertas</button>
+                </div>
             </div>
             <div class="subtitle" id="dash-tank-type">Conectando con ESP32 / Nube...</div>
 
@@ -530,7 +553,13 @@
         const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyPrL3lAkPzpSHL4a_9WB5LfVOLn9EJ8aBpKX8pq8B0L5qZ45i3OHsxMdHWlV5m1njD/exec";
         let sesionActiva = null;
         try { sesionActiva = JSON.parse(localStorage.getItem("lu_session") || "null"); } catch (e) {}
-        const buildingId = (sesionActiva && sesionActiva.building_id) ? String(sesionActiva.building_id).trim().toLowerCase() : "";
+
+        let redGuardada = null;
+        try { redGuardada = JSON.parse(localStorage.getItem("lu_network_override") || "null"); } catch (e) {}
+
+        const buildingId = (redGuardada && redGuardada.building_id)
+            ? String(redGuardada.building_id).trim().toLowerCase()
+            : ((sesionActiva && sesionActiva.building_id) ? String(sesionActiva.building_id).trim().toLowerCase() : "");
         const topicTelemetry = buildingId ? `lu/${buildingId}/telemetry` : "lu/tank/telemetry";
         const topicSet = buildingId ? `lu/${buildingId}/set` : "lu/tank/set";
 
@@ -570,10 +599,14 @@
             if (!document.hidden) verificarSesionActiva();
         });
 
-        const mqtt_host = "de96f323.ala.us-east-1.emqxsl.com";
-        const mqtt_port = 8084;
-        const mqtt_user = (sesionActiva && sesionActiva.mqtt_user) ? sesionActiva.mqtt_user : "Admin";
-        const mqtt_pass = (sesionActiva && sesionActiva.mqtt_pass) ? sesionActiva.mqtt_pass : "Admin";
+        const mqtt_host = (redGuardada && redGuardada.mqtt_host) ? redGuardada.mqtt_host : "de96f323.ala.us-east-1.emqxsl.com";
+        const mqtt_port = (redGuardada && redGuardada.mqtt_port) ? Number(redGuardada.mqtt_port) : 8084;
+        const mqtt_user = (redGuardada && redGuardada.mqtt_user)
+            ? redGuardada.mqtt_user
+            : ((sesionActiva && sesionActiva.mqtt_user) ? sesionActiva.mqtt_user : "Admin");
+        const mqtt_pass = (redGuardada && redGuardada.mqtt_pass)
+            ? redGuardada.mqtt_pass
+            : ((sesionActiva && sesionActiva.mqtt_pass) ? sesionActiva.mqtt_pass : "Admin");
 
         const esHostingEstatico = window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
 
@@ -591,9 +624,25 @@
         const UMBRAL_VACIO = 10;
 
         const CLAVE_ALERTAS_GUARDADAS = 'lu_alertas_aceptadas';
+        const CLAVE_INTERVALO_VOZ = 'lu_voice_interval_mins';
         let alertasAceptadas = localStorage.getItem(CLAVE_ALERTAS_GUARDADAS) === 'true';
+        let intervaloVozMin = Number(localStorage.getItem(CLAVE_INTERVALO_VOZ)) === 60 ? 60 : 30;
+        const ultimaVozPorTipo = {
+            desborde: 0,
+            lleno: 0,
+            vacio: 0
+        };
         let audioCtx = null;
         let swRegistration = null;
+
+        const voiceIntervalSelect = document.getElementById('voice-interval');
+        voiceIntervalSelect.value = String(intervaloVozMin);
+        voiceIntervalSelect.addEventListener('change', (e) => {
+            intervaloVozMin = Number(e.target.value) === 60 ? 60 : 30;
+            localStorage.setItem(CLAVE_INTERVALO_VOZ, String(intervaloVozMin));
+            const label = intervaloVozMin === 60 ? 'cada 1 hora' : 'cada 30 minutos';
+            mostrarAvisoEstadoPermiso('Frecuencia de voz', `Las alertas de voz se anunciarán ${label}.`, 'info');
+        });
 
         function desbloquearAudioContext() {
             try {
@@ -609,6 +658,17 @@
         ['pointerdown', 'touchstart', 'click', 'keydown'].forEach(evtName => {
             document.addEventListener(evtName, desbloquearAudioContext, { passive: true });
         });
+
+        function puedeHablarAlerta(tipo) {
+            const intervaloMs = intervaloVozMin * 60 * 1000;
+            const ahora = Date.now();
+            const ultimo = ultimaVozPorTipo[tipo] || 0;
+            if (ultimo === 0 || (ahora - ultimo) >= intervaloMs) {
+                ultimaVozPorTipo[tipo] = ahora;
+                return true;
+            }
+            return false;
+        }
 
         function anunciarPorVoz(texto) {
             try {
@@ -699,7 +759,7 @@
                                 }
                             }
                             if (clients.openWindow) {
-                                return clients.openWindow('./dashboard_4.html');
+                                return clients.openWindow('./dashboard.html');
                             }
                         })
                     );
@@ -737,7 +797,7 @@
         function dispararNotificacionSistema(tag, titulo, cuerpo, tipoSonido, mensajeVoz) {
             reproducirAlertaSonora(tipoSonido);
             vibrarDispositivo(tipoSonido);
-            if (mensajeVoz) {
+            if (mensajeVoz && puedeHablarAlerta(tipoSonido)) {
                 anunciarPorVoz(mensajeVoz);
             }
 
@@ -811,6 +871,7 @@
                 );
             } else {
                 tanqueLlenoActivo = false;
+                ultimaVozPorTipo.lleno = 0;
             }
 
             if (nivelReal <= UMBRAL_VACIO) {
@@ -824,6 +885,11 @@
                 );
             } else {
                 tanqueVacioActivo = false;
+                ultimaVozPorTipo.vacio = 0;
+            }
+
+            if (!riesgoDesbordeActivo) {
+                ultimaVozPorTipo.desborde = 0;
             }
         }
 
