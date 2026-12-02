@@ -563,10 +563,52 @@
         const topicTelemetry = buildingId ? `lu/${buildingId}/telemetry` : "lu/tank/telemetry";
         const topicSet = buildingId ? `lu/${buildingId}/set` : "lu/tank/set";
 
+        function obtenerPluginNotifNativo() {
+            try {
+                if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications) {
+                    return window.Capacitor.Plugins.LocalNotifications;
+                }
+            } catch (e) {}
+            return null;
+        }
+
+        const esAppNativa = Boolean(
+            (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
+            obtenerPluginNotifNativo()
+        );
+
+        let canalAndroidCreado = false;
+        async function asegurarCanalAndroid() {
+            const localNotif = obtenerPluginNotifNativo();
+            if (!localNotif || canalAndroidCreado) return;
+            try {
+                if (typeof localNotif.createChannel === 'function') {
+                    await localNotif.createChannel({
+                        id: 'lu-alertas-criticas',
+                        name: 'Alertas del Tanque L&U',
+                        description: 'Alertas de desbordamiento, tanque lleno y tanque vacío',
+                        importance: 5,
+                        visibility: 1,
+                        sound: 'default',
+                        vibration: true
+                    });
+                }
+                canalAndroidCreado = true;
+            } catch (e) {}
+        }
+
+        const MAPA_IDS_NOTIF = {
+            'lu-desborde': 1001,
+            'lu-lleno': 1002,
+            'lu-vacio': 1003
+        };
+
+        const ultimoEnvioBarraPorTag = {};
+
         function expulsarPorSesionCerrada() {
             try { localStorage.removeItem("lu_session"); } catch (e) {}
             try { if (client && client.isConnected()) client.disconnect(); } catch (e) {}
-            window.location.replace("login.html");
+            window.location.replace(esAppNativa ? "index.html" : "login.html");
         }
 
         function verificarSesionActiva() {
@@ -608,7 +650,7 @@
             ? redGuardada.mqtt_pass
             : ((sesionActiva && sesionActiva.mqtt_pass) ? sesionActiva.mqtt_pass : "Admin");
 
-        const esHostingEstatico = window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
+        const esHostingEstatico = window.location.hostname.endsWith("github.io") || window.location.protocol === "file:" || esAppNativa;
 
         let clientId = "WebClient_" + Math.random().toString(16).substring(2, 8);
         let client = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", clientId);
@@ -686,12 +728,33 @@
             } catch (e) {}
         }
 
-        function actualizarBotonNotificaciones() {
+        async function actualizarBotonNotificaciones() {
+            const btn = document.getElementById('btn-notif');
+            const localNotif = obtenerPluginNotifNativo();
+
+            if (localNotif) {
+                try {
+                    const perm = await localNotif.checkPermissions();
+                    if (perm && perm.display === 'granted') {
+                        alertasAceptadas = true;
+                        localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
+                        btn.textContent = '🔔 Alertas: SIEMPRE';
+                        btn.className = 'btn-notif enabled';
+                        await asegurarCanalAndroid();
+                        return;
+                    } else if (perm && perm.display === 'denied') {
+                        btn.textContent = '🔔 Activar en Ajustes';
+                        btn.className = 'btn-notif muted';
+                        return;
+                    }
+                } catch (e) {}
+            }
+
             if ('Notification' in window && Notification.permission === 'granted') {
                 alertasAceptadas = true;
                 localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
             }
-            const btn = document.getElementById('btn-notif');
+
             if (alertasAceptadas || ('Notification' in window && Notification.permission === 'granted')) {
                 btn.textContent = '🔔 Alertas: SIEMPRE';
                 btn.className = 'btn-notif enabled';
@@ -747,7 +810,7 @@
             } catch (e) {}
         }
 
-        if ('serviceWorker' in navigator && window.isSecureContext) {
+        if (!esAppNativa && 'serviceWorker' in navigator && window.isSecureContext) {
             const swCode = `
                 self.addEventListener('notificationclick', function(event) {
                     event.notification.close();
@@ -794,15 +857,47 @@
             } catch (e) {}
         }
 
-        function dispararNotificacionSistema(tag, titulo, cuerpo, tipoSonido, mensajeVoz) {
+        async function dispararNotificacionSistema(tag, titulo, cuerpo, tipoSonido, mensajeVoz) {
             reproducirAlertaSonora(tipoSonido);
             vibrarDispositivo(tipoSonido);
             if (mensajeVoz && puedeHablarAlerta(tipoSonido)) {
                 anunciarPorVoz(mensajeVoz);
             }
 
-            if (!('Notification' in window)) return;
-            if (Notification.permission !== 'granted') return;
+            const ahora = Date.now();
+            const cooldownBarraMs = tipoSonido === 'desborde' ? 30000 : 120000;
+            if (ultimoEnvioBarraPorTag[tag] && (ahora - ultimoEnvioBarraPorTag[tag]) < cooldownBarraMs) {
+                return;
+            }
+            ultimoEnvioBarraPorTag[tag] = ahora;
+
+            const localNotif = obtenerPluginNotifNativo();
+            if (localNotif) {
+                try {
+                    const perm = await localNotif.checkPermissions();
+                    if (perm && perm.display === 'granted') {
+                        await asegurarCanalAndroid();
+                        await localNotif.schedule({
+                            notifications: [
+                                {
+                                    id: MAPA_IDS_NOTIF[tag] || Math.floor(Math.random() * 100000),
+                                    title: titulo,
+                                    body: cuerpo,
+                                    channelId: 'lu-alertas-criticas',
+                                    schedule: { at: new Date(Date.now() + 150) },
+                                    sound: 'default',
+                                    ongoing: tipoSonido === 'desborde',
+                                    autoCancel: tipoSonido !== 'desborde',
+                                    extra: { tag: tag }
+                                }
+                            ]
+                        });
+                        return;
+                    }
+                } catch (e) {}
+            }
+
+            if (!('Notification' in window) || Notification.permission !== 'granted') return;
 
             const opts = {
                 body: cuerpo,
@@ -915,8 +1010,30 @@
             banner.style.display = 'flex';
         }
 
-        function preguntarYGuardarAlertas(onResult) {
+        async function preguntarYGuardarAlertas(onResult) {
             desbloquearAudioContext();
+            const localNotif = obtenerPluginNotifNativo();
+
+            if (localNotif) {
+                try {
+                    const perm = await localNotif.requestPermissions();
+                    const concedido = Boolean(perm && perm.display === 'granted');
+                    if (concedido) {
+                        alertasAceptadas = true;
+                        localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
+                        await asegurarCanalAndroid();
+                        document.getElementById('alert-toast').classList.remove('active');
+                        mostrarAvisoEstadoPermiso('Alertas activadas', 'Las notificaciones aparecerán en la barra superior de Android.', 'success');
+                    } else {
+                        mostrarAvisoEstadoPermiso('Permiso requerido', 'Activa las notificaciones de L&U Monitor en Ajustes de Android.', 'warning');
+                    }
+                    await actualizarBotonNotificaciones();
+                    actualizarBannerPreguntaAlertas();
+                    if (onResult) onResult(concedido);
+                    return;
+                } catch (e) {}
+            }
+
             const origenSitio = window.location.origin || window.location.href;
 
             if (!('Notification' in window)) {
@@ -988,6 +1105,10 @@
 
         actualizarBotonNotificaciones();
         actualizarBannerPreguntaAlertas();
+
+        if (obtenerPluginNotifNativo() && !alertasAceptadas) {
+            setTimeout(() => { preguntarYGuardarAlertas(); }, 800);
+        }
 
         client.onConnectionLost = function(responseObject) {
             if (responseObject.errorCode !== 0) {
@@ -1672,7 +1793,7 @@
         document.getElementById('btn-back').addEventListener('click', function() {
             const confirmar = confirm("¡ADVERTENCIA DE SEGURIDAD!\n\nSi vuelves a la configuración perderás la sesión actual. Introducir parámetros geométricos o de operación incorrectos podría dañar el sistema o hacer trabajar las bombas en seco o con riesgo de desborde.\n\n¿Estás seguro de que deseas continuar?");
             if (confirmar) {
-                window.location.href = 'index.html';
+                window.location.href = esAppNativa ? 'config.html' : 'index.html';
             }
         });
     </script>
