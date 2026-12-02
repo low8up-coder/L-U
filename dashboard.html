@@ -534,6 +534,42 @@
         const topicTelemetry = buildingId ? `lu/${buildingId}/telemetry` : "lu/tank/telemetry";
         const topicSet = buildingId ? `lu/${buildingId}/set` : "lu/tank/set";
 
+        function expulsarPorSesionCerrada() {
+            try { localStorage.removeItem("lu_session"); } catch (e) {}
+            try { if (client && client.isConnected()) client.disconnect(); } catch (e) {}
+            window.location.replace("login.html");
+        }
+
+        function verificarSesionActiva() {
+            if (!sesionActiva || !sesionActiva.token || !buildingId) {
+                expulsarPorSesionCerrada();
+                return;
+            }
+            fetch(APPS_SCRIPT_URL, {
+                method: "POST",
+                cache: "no-store",
+                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                body: JSON.stringify({
+                    action: "checkSession",
+                    token: sesionActiva.token,
+                    building_id: buildingId
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (!data || data.ok === false) {
+                    expulsarPorSesionCerrada();
+                }
+            })
+            .catch(() => {});
+        }
+
+        verificarSesionActiva();
+        setInterval(verificarSesionActiva, 5000);
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) verificarSesionActiva();
+        });
+
         const mqtt_host = "de96f323.ala.us-east-1.emqxsl.com";
         const mqtt_port = 8084;
         const mqtt_user = (sesionActiva && sesionActiva.mqtt_user) ? sesionActiva.mqtt_user : "Admin";
