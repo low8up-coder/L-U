@@ -32,6 +32,7 @@ jobs:
           cp login.html www/login.html
           [ -f "dashboard.html" ] && cp dashboard.html www/dashboard.html
           [ -f "index.html" ] && cp index.html www/config.html
+          [ -f "wifi.html" ] && cp wifi.html www/wifi.html
           if [ -f "logo.png" ]; then
             cp logo.png assets/icon.png
             cp logo.png assets/splash.png
@@ -42,10 +43,40 @@ jobs:
           npm init -y
           npm install --no-save @capacitor/core @capacitor/cli @capacitor/android @capacitor/local-notifications @capacitor/assets
           npx cap init "L&U Monitor" "com.luyengineering.monitor" --web-dir=www
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.luyengineering.monitor",
+            "appName": "L&U Monitor",
+            "webDir": "www",
+            "plugins": {
+              "LocalNotifications": {
+                "smallIcon": "ic_stat_icon_config_sample",
+                "iconColor": "#3B82F6",
+                "sound": "default"
+              }
+            }
+          }
+          EOF
           npx cap add android
           if [ -f "assets/icon.png" ]; then
             npx capacitor-assets generate --android
           fi
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            const perms = [
+              "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />",
+              "<uses-permission android:name=\"android.permission.VIBRATE\" />",
+              "<uses-permission android:name=\"android.permission.WAKE_LOCK\" />"
+            ];
+            for (const p of perms) {
+              if (!xml.includes(p)) {
+                xml = xml.replace("<application", "    " + p + "\n    <application");
+              }
+            }
+            fs.writeFileSync(manifestPath, xml);
+          '
           npx cap sync android
           cat << 'EOF' >> android/app/build.gradle
 
