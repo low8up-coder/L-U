@@ -86,7 +86,7 @@
 
         .hint { font-size: 0.75rem; color: var(--text-muted); font-weight: normal; }
 
-        select, input[type="number"], input[type="text"], input[type="password"] {
+        select, input[type="number"] {
             width: 100%;
             padding: 10px 12px;
             border-radius: 8px;
@@ -97,7 +97,7 @@
             box-sizing: border-box;
         }
 
-        select:focus, input[type="number"]:focus, input[type="text"]:focus, input[type="password"]:focus {
+        select:focus, input[type="number"]:focus {
             outline: none;
             border-color: var(--accent-color);
             box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
@@ -198,65 +198,6 @@
         .btn-network:hover {
             background-color: rgba(59, 130, 246, 0.25);
             color: var(--text-color);
-        }
-
-        .net-panel {
-            margin-top: 12px;
-            background-color: rgba(15, 23, 42, 0.65);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 12px;
-        }
-        .net-panel.hidden { display: none; }
-
-        .net-status {
-            font-size: 0.78rem;
-            font-weight: 700;
-            padding: 8px 10px;
-            border-radius: 8px;
-            margin-bottom: 10px;
-            background-color: rgba(148, 163, 184, 0.14);
-            border: 1px solid var(--border-color);
-            color: var(--text-muted);
-        }
-        .net-status.ok {
-            background-color: rgba(16, 185, 129, 0.15);
-            border-color: var(--success-color);
-            color: #6ee7b7;
-        }
-        .net-status.err {
-            background-color: rgba(239, 68, 68, 0.15);
-            border-color: var(--danger-color);
-            color: #fca5a5;
-        }
-
-        .net-actions {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 8px;
-            margin-top: 8px;
-        }
-
-        .btn-net-apply {
-            background-color: var(--accent-color);
-            color: #ffffff;
-            border: none;
-            border-radius: 8px;
-            padding: 9px;
-            font-size: 0.82rem;
-            font-weight: 700;
-            cursor: pointer;
-        }
-
-        .btn-net-close {
-            background-color: transparent;
-            color: var(--text-muted);
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            padding: 9px;
-            font-size: 0.82rem;
-            font-weight: 700;
-            cursor: pointer;
         }
 
         .footer-note { text-align: center; margin-top: 14px; font-size: 0.75rem; color: var(--text-muted); }
@@ -447,43 +388,7 @@
                 <div class="capacity-preview" id="capacity-preview">Capacidad útil estimada: -- L</div>
 
                 <button type="submit" class="btn-save">Guardar y Abrir Dashboard</button>
-                <button type="button" id="btn-toggle-network" class="btn-network">🌐 Gestión de Red (MQTT / Edificio)</button>
-
-                <div id="network-panel" class="net-panel hidden">
-                    <div id="net-status-box" class="net-status">Estado MQTT: Verificando conexión...</div>
-
-                    <div class="two-col">
-                        <div class="form-group">
-                            <label for="net-building-id">ID Edificio</label>
-                            <input type="text" id="net-building-id" placeholder="ej. edificio_2">
-                        </div>
-                        <div class="form-group">
-                            <label for="net-mqtt-port">Puerto WSS</label>
-                            <input type="number" id="net-mqtt-port" value="8084">
-                        </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="net-mqtt-host">Broker Host (WSS)</label>
-                        <input type="text" id="net-mqtt-host" value="de96f323.ala.us-east-1.emqxsl.com">
-                    </div>
-
-                    <div class="two-col">
-                        <div class="form-group">
-                            <label for="net-mqtt-user">Usuario MQTT</label>
-                            <input type="text" id="net-mqtt-user" autocomplete="username">
-                        </div>
-                        <div class="form-group">
-                            <label for="net-mqtt-pass">Contraseña MQTT</label>
-                            <input type="password" id="net-mqtt-pass" autocomplete="current-password">
-                        </div>
-                    </div>
-
-                    <div class="net-actions">
-                        <button type="button" id="btn-net-close" class="btn-net-close">Cerrar</button>
-                        <button type="button" id="btn-net-apply" class="btn-net-apply">Aplicar y Conectar</button>
-                    </div>
-                </div>
+                <button type="button" id="btn-network" class="btn-network">🌐 Gestión de Red</button>
             </form>
         </div>
         <div class="footer-note">L&amp;U Engineering</div>
@@ -493,139 +398,55 @@
         const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyPrL3lAkPzpSHL4a_9WB5LfVOLn9EJ8aBpKX8pq8B0L5qZ45i3OHsxMdHWlV5m1njD/exec";
         const CLAVE_SESION = "lu_session";
         const CLAVE_CONFIG = "lu_tank_config";
-        const CLAVE_RED = "lu_network_override";
 
         let sesionActiva = null;
         try { sesionActiva = JSON.parse(localStorage.getItem(CLAVE_SESION) || "null"); } catch (e) {}
 
-        let redGuardada = null;
-        try { redGuardada = JSON.parse(localStorage.getItem(CLAVE_RED) || "null"); } catch (e) {}
+        const buildingId = (sesionActiva && sesionActiva.building_id) ? String(sesionActiva.building_id).trim().toLowerCase() : "";
+        const topicSet = buildingId ? `lu/${buildingId}/set` : "lu/tank/set";
 
-        let buildingId = (redGuardada && redGuardada.building_id)
-            ? String(redGuardada.building_id).trim().toLowerCase()
-            : ((sesionActiva && sesionActiva.building_id) ? String(sesionActiva.building_id).trim().toLowerCase() : "");
-        let topicSet = buildingId ? `lu/${buildingId}/set` : "lu/tank/set";
-
-        let mqtt_host = (redGuardada && redGuardada.mqtt_host) ? redGuardada.mqtt_host : "de96f323.ala.us-east-1.emqxsl.com";
-        let mqtt_port = (redGuardada && redGuardada.mqtt_port) ? Number(redGuardada.mqtt_port) : 8084;
-        let mqtt_user = (redGuardada && redGuardada.mqtt_user)
-            ? redGuardada.mqtt_user
-            : ((sesionActiva && sesionActiva.mqtt_user) ? sesionActiva.mqtt_user : "Admin");
-        let mqtt_pass = (redGuardada && redGuardada.mqtt_pass)
-            ? redGuardada.mqtt_pass
-            : ((sesionActiva && sesionActiva.mqtt_pass) ? sesionActiva.mqtt_pass : "Admin");
+        const mqtt_host = "de96f323.ala.us-east-1.emqxsl.com";
+        const mqtt_port = 8084;
+        const mqtt_user = (sesionActiva && sesionActiva.mqtt_user) ? sesionActiva.mqtt_user : "Admin";
+        const mqtt_pass = (sesionActiva && sesionActiva.mqtt_pass) ? sesionActiva.mqtt_pass : "Admin";
 
         const esHostingEstatico = window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
 
         const sessionInfoEl = document.getElementById("session-info");
-        function refrescarBarraSesion() {
-            const nombreMostrado = (sesionActiva && sesionActiva.building_name) ? sesionActiva.building_name : (buildingId || "Sin edificio activo");
-            if (buildingId) {
-                sessionInfoEl.innerHTML = `Edificio: <strong>${nombreMostrado}</strong> (${buildingId})`;
-            } else {
-                sessionInfoEl.innerHTML = `Sesión: <strong>Sin edificio activo</strong>`;
-            }
+        if (sesionActiva && sesionActiva.building_id) {
+            sessionInfoEl.innerHTML = `Edificio: <strong>${sesionActiva.building_name || sesionActiva.building_id}</strong> (${sesionActiva.building_id})`;
+        } else {
+            sessionInfoEl.innerHTML = `Sesión: <strong>Sin edificio activo</strong>`;
         }
-        refrescarBarraSesion();
 
         document.getElementById("btn-logout").addEventListener("click", () => {
             localStorage.removeItem(CLAVE_SESION);
             window.location.href = "login.html";
         });
 
+        document.getElementById("btn-network").addEventListener("click", () => {
+            window.location.href = "wifi.html";
+        });
+
         let mqttClient = null;
         let mqttConectado = false;
         const clientId = "ConfigClient_" + Math.random().toString(16).substring(2, 8);
 
-        function setEstadoRedUI(texto, tipo) {
-            const box = document.getElementById("net-status-box");
-            if (!box) return;
-            box.textContent = texto;
-            box.className = "net-status" + (tipo ? " " + tipo : "");
-        }
-
         function conectarMQTT() {
             try {
-                if (mqttClient && mqttClient.isConnected()) {
-                    mqttClient.disconnect();
-                }
-            } catch (e) {}
-            mqttConectado = false;
-            setEstadoRedUI(`Conectando a ${mqtt_host}:${mqtt_port} (${buildingId || "sin edificio"})...`, "");
-
-            try {
                 mqttClient = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", clientId);
-                mqttClient.onConnectionLost = (resp) => {
-                    mqttConectado = false;
-                    setEstadoRedUI(`Desconectado de MQTT (${resp.errorCode || "enlace perdido"}).`, "err");
-                };
+                mqttClient.onConnectionLost = () => { mqttConectado = false; };
                 mqttClient.connect({
                     timeout: 5,
                     useSSL: true,
                     userName: mqtt_user,
                     password: mqtt_pass,
-                    onSuccess: () => {
-                        mqttConectado = true;
-                        setEstadoRedUI(`Conectado a ${mqtt_host} • Tópico: ${topicSet}`, "ok");
-                    },
-                    onFailure: (err) => {
-                        mqttConectado = false;
-                        setEstadoRedUI(`Error MQTT: ${err.errorMessage || "fallo de autenticación o red"}`, "err");
-                    }
+                    onSuccess: () => { mqttConectado = true; },
+                    onFailure: () => { mqttConectado = false; }
                 });
-            } catch (e) {
-                setEstadoRedUI("Error al inicializar cliente MQTT.", "err");
-            }
+            } catch (e) {}
         }
         conectarMQTT();
-
-        const netPanel = document.getElementById("network-panel");
-        document.getElementById("btn-toggle-network").addEventListener("click", () => {
-            document.getElementById("net-building-id").value = buildingId;
-            document.getElementById("net-mqtt-host").value = mqtt_host;
-            document.getElementById("net-mqtt-port").value = mqtt_port;
-            document.getElementById("net-mqtt-user").value = mqtt_user;
-            document.getElementById("net-mqtt-pass").value = mqtt_pass;
-            netPanel.classList.toggle("hidden");
-        });
-
-        document.getElementById("btn-net-close").addEventListener("click", () => {
-            netPanel.classList.add("hidden");
-        });
-
-        document.getElementById("btn-net-apply").addEventListener("click", () => {
-            const nuevoEdif = String(document.getElementById("net-building-id").value || "").trim().toLowerCase();
-            const nuevoHost = String(document.getElementById("net-mqtt-host").value || "").trim() || "de96f323.ala.us-east-1.emqxsl.com";
-            const nuevoPuerto = Number(document.getElementById("net-mqtt-port").value) || 8084;
-            const nuevoUser = String(document.getElementById("net-mqtt-user").value || "").trim();
-            const nuevoPass = String(document.getElementById("net-mqtt-pass").value || "");
-
-            buildingId = nuevoEdif;
-            topicSet = buildingId ? `lu/${buildingId}/set` : "lu/tank/set";
-            mqtt_host = nuevoHost;
-            mqtt_port = nuevoPuerto;
-            mqtt_user = nuevoUser;
-            mqtt_pass = nuevoPass;
-
-            const overrideObj = {
-                building_id: buildingId,
-                mqtt_host: mqtt_host,
-                mqtt_port: mqtt_port,
-                mqtt_user: mqtt_user,
-                mqtt_pass: mqtt_pass
-            };
-            localStorage.setItem(CLAVE_RED, JSON.stringify(overrideObj));
-
-            if (sesionActiva) {
-                sesionActiva.building_id = buildingId || sesionActiva.building_id;
-                sesionActiva.mqtt_user = mqtt_user;
-                sesionActiva.mqtt_pass = mqtt_pass;
-                localStorage.setItem(CLAVE_SESION, JSON.stringify(sesionActiva));
-            }
-
-            refrescarBarraSesion();
-            conectarMQTT();
-        });
 
         function formatMin(m) {
             return String(m).padStart(2, "0");
