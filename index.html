@@ -213,43 +213,43 @@
                     <div class="two-col">
                         <div class="form-group">
                             <label for="th">Altura Total <span class="hint">(cm)</span></label>
-                            <input type="number" id="th" step="0.1" min="10" value="190" required>
+                            <input type="number" id="th" step="0.1" value="190" required>
                         </div>
                         <div class="form-group">
                             <label for="offset">Zona Muerta / Offset <span class="hint">(cm)</span></label>
-                            <input type="number" id="offset" step="0.1" min="0" value="20" required>
+                            <input type="number" id="offset" step="0.1" value="20" required>
                         </div>
                     </div>
 
                     <div id="geom-cilindrico" class="form-group">
                         <label for="radio_cilindro">Radio del Cilindro <span class="hint">(cm)</span></label>
-                        <input type="number" id="radio_cilindro" step="0.1" min="1" value="30.25">
+                        <input type="number" id="radio_cilindro" step="0.1" value="30.25">
                     </div>
 
                     <div id="geom-cuadrado" class="form-group" style="display:none;">
                         <label for="lado_cuadrado">Lado del Cuadrado <span class="hint">(cm)</span></label>
-                        <input type="number" id="lado_cuadrado" step="0.1" min="1" value="50">
+                        <input type="number" id="lado_cuadrado" step="0.1" value="50">
                     </div>
 
                     <div id="geom-rectangular" class="two-col" style="display:none;">
                         <div class="form-group">
                             <label for="ancho_rect">Ancho <span class="hint">(cm)</span></label>
-                            <input type="number" id="ancho_rect" step="0.1" min="1" value="40">
+                            <input type="number" id="ancho_rect" step="0.1" value="40">
                         </div>
                         <div class="form-group">
                             <label for="largo_rect">Largo <span class="hint">(cm)</span></label>
-                            <input type="number" id="largo_rect" step="0.1" min="1" value="60">
+                            <input type="number" id="largo_rect" step="0.1" value="60">
                         </div>
                     </div>
 
                     <div id="geom-cono" class="two-col" style="display:none;">
                         <div class="form-group">
                             <label for="radio_inf_cono">Radio Inferior <span class="hint">(cm)</span></label>
-                            <input type="number" id="radio_inf_cono" step="0.1" min="0" value="20">
+                            <input type="number" id="radio_inf_cono" step="0.1" value="20">
                         </div>
                         <div class="form-group">
                             <label for="radio_sup_cono">Radio Superior <span class="hint">(cm)</span></label>
-                            <input type="number" id="radio_sup_cono" step="0.1" min="1" value="45">
+                            <input type="number" id="radio_sup_cono" step="0.1" value="45">
                         </div>
                     </div>
                 </div>
@@ -319,7 +319,7 @@
                         <div class="two-col">
                             <div class="form-group">
                                 <label for="pump-alternate-h">Alternar Cada (Horas)</label>
-                                <input type="number" id="pump-alternate-h" min="0" max="168" value="6">
+                                <input type="number" id="pump-alternate-h" max="168" value="6">
                             </div>
                             <div class="form-group">
                                 <label for="pump-alternate-m">Alternar Cada (Minutos)</label>
@@ -382,7 +382,7 @@
 
         let sesionActiva = null;
         try { sesionActiva = JSON.parse(localStorage.getItem(CLAVE_SESION) || "null"); } catch (e) {}
- 
+
         const buildingId = (sesionActiva && sesionActiva.building_id) ? String(sesionActiva.building_id).trim().toLowerCase() : "";
         const topicSet = buildingId ? `lu/${buildingId}/set` : "lu/tank/set";
 
@@ -574,7 +574,7 @@
 
         cargarConfigGuardada();
 
-        document.getElementById("config-form").addEventListener("submit", function(e) {
+        document.getElementById("config-form").addEventListener("submit", async function(e) {
             e.preventDefault();
             sincronizarHorariosTrabajo();
 
@@ -645,26 +645,38 @@
                 } catch (err) {}
             }
 
+            const peticiones = [];
             if (sesionActiva && sesionActiva.token && buildingId) {
-                fetch(APPS_SCRIPT_URL, {
-                    method: "POST",
-                    headers: { "Content-Type": "text/plain;charset=utf-8" },
-                    body: JSON.stringify({
-                        action: "saveConfig",
-                        token: sesionActiva.token,
-                        building_id: buildingId,
-                        config: cfgObj
-                    })
-                }).catch(() => {});
+                peticiones.push(
+                    fetch(APPS_SCRIPT_URL, {
+                        method: "POST",
+                        headers: { "Content-Type": "text/plain;charset=utf-8" },
+                        body: JSON.stringify({
+                            action: "saveConfig",
+                            token: sesionActiva.token,
+                            building_id: buildingId,
+                            config: cfgObj
+                        })
+                    }).catch(() => {})
+                );
             }
 
             if (!esHostingEstatico) {
-                fetch("/config", {
-                    method: "POST",
-                    cache: "no-store",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(cfgObj)
-                }).catch(() => {});
+                peticiones.push(
+                    fetch("/config", {
+                        method: "POST",
+                        cache: "no-store",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(cfgObj)
+                    }).catch(() => {})
+                );
+            }
+
+            if (peticiones.length > 0) {
+                await Promise.race([
+                    Promise.all(peticiones),
+                    new Promise(resolve => setTimeout(resolve, 1500))
+                ]);
             }
 
             window.location.href = "dashboard.html";
