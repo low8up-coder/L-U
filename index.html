@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>L&U Controller - Configuración</title>
+    <title>L&amp;U Monitor - Configuración del Tanque</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js" type="text/javascript"></script>
     <style>
         :root {
@@ -14,9 +14,10 @@
             --text-muted: #94a3b8;
             --accent-color: #3b82f6;
             --accent-hover: #2563eb;
-            --border-color: #475569;
-            --warning-color: #f59e0b;
             --success-color: #10b981;
+            --danger-color: #ef4444;
+            --warning-color: #f59e0b;
+            --border-color: #475569;
         }
 
         body {
@@ -29,9 +30,10 @@
             justify-content: center;
             align-items: center;
             min-height: 100vh;
+            box-sizing: border-box;
         }
 
-        .container { width: 100%; max-width: 440px; }
+        .container { width: 100%; max-width: 460px; }
 
         .card {
             background-color: var(--card-bg);
@@ -41,548 +43,632 @@
             border: 1px solid rgba(255, 255, 255, 0.06);
         }
 
-        h2 { margin: 0 0 6px 0; text-align: center; font-size: 1.5rem; }
-        .subtitle { text-align: center; color: var(--text-muted); font-size: 0.85rem; margin-bottom: 24px; }
-        .form-group { margin-bottom: 15px; }
+        h2 { margin: 0 0 4px 0; text-align: center; font-size: 1.5rem; }
+        .subtitle { text-align: center; color: var(--text-muted); font-size: 0.85rem; margin-bottom: 18px; }
+
+        .session-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            background-color: rgba(15, 23, 42, 0.55);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 8px 12px;
+            margin-bottom: 16px;
+            font-size: 0.78rem;
+            color: var(--text-muted);
+        }
+
+        .session-bar strong { color: var(--text-color); }
+
+        .btn-logout {
+            background: rgba(239, 68, 68, 0.16);
+            border: 1px solid rgba(239, 68, 68, 0.5);
+            color: #fca5a5;
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .form-group { margin-bottom: 14px; }
 
         label {
             display: block;
-            font-size: 0.88rem;
+            font-size: 0.85rem;
             font-weight: 600;
-            margin-bottom: 6px;
+            margin-bottom: 5px;
             color: var(--text-color);
         }
 
         .hint { font-size: 0.75rem; color: var(--text-muted); font-weight: normal; }
 
-        select, input {
+        select, input[type="number"] {
             width: 100%;
-            padding: 11px 12px;
+            padding: 10px 12px;
             border-radius: 8px;
             border: 1px solid var(--border-color);
             background-color: var(--card-inner);
             color: var(--text-color);
-            font-size: 0.95rem;
+            font-size: 0.92rem;
             box-sizing: border-box;
         }
 
-        select:focus, input:focus {
+        select:focus, input[type="number"]:focus {
             outline: none;
             border-color: var(--accent-color);
             box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
         }
 
-        .hidden { display: none !important; }
-
-        .tank-params-group {
-            background: rgba(0, 0, 0, 0.15);
+        .section-box {
+            background-color: rgba(15, 23, 42, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
             padding: 12px;
-            border-radius: 10px;
-            border: 1px dashed var(--border-color);
-            margin-bottom: 15px;
+            margin-bottom: 14px;
+        }
+
+        .section-title {
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--accent-color);
+            margin-bottom: 10px;
+        }
+
+        .two-col {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .time-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 4px;
         }
 
         .days-grid {
             display: grid;
             grid-template-columns: repeat(2, 1fr);
             gap: 6px;
-            margin-top: 6px;
+            margin-bottom: 10px;
         }
-        .day-checkbox-label {
-            background: var(--card-inner);
+
+        .day-checkbox {
+            background-color: var(--card-inner);
             border: 1px solid var(--border-color);
-            padding: 8px;
-            border-radius: 6px;
-            font-size: 0.8rem;
+            border-radius: 8px;
+            padding: 7px 10px;
+            font-size: 0.82rem;
             display: flex;
             align-items: center;
             gap: 6px;
             cursor: pointer;
-            margin-bottom: 0 !important;
         }
-        .day-checkbox-label input {
+
+        .day-checkbox input {
             width: auto;
             margin: 0;
             accent-color: var(--accent-color);
         }
 
-        .btn-submit {
-            background-color: var(--accent-color);
-            color: white;
+        .capacity-preview {
+            background-color: rgba(16, 185, 129, 0.12);
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            color: #6ee7b7;
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            text-align: center;
+            margin-bottom: 14px;
+        }
+
+        .btn-save {
+            background-color: var(--success-color);
+            color: #064e3b;
             border: none;
             border-radius: 8px;
-            padding: 14px;
-            font-size: 1rem;
-            font-weight: bold;
+            padding: 13px;
+            font-size: 0.98rem;
+            font-weight: 800;
             cursor: pointer;
             width: 100%;
-            margin-top: 10px;
-            transition: background-color 0.2s;
+            transition: opacity 0.2s;
         }
+        .btn-save:hover { opacity: 0.92; }
 
-        .btn-submit:hover { background-color: var(--accent-hover); }
-
-        .btn-secondary {
-            background-color: transparent;
-            border: 1px solid var(--border-color);
-            color: var(--text-muted);
-            font-size: 0.85rem;
-            padding: 10px;
-            margin-top: 8px;
-            width: 100%;
-            border-radius: 8px;
-            font-weight: bold;
-            cursor: pointer;
-        }
-        .btn-secondary:hover { color: var(--text-color); border-color: var(--text-color); }
-        .footer-note { text-align: center; margin-top: 16px; font-size: 0.75rem; color: var(--text-muted); }
+        .footer-note { text-align: center; margin-top: 14px; font-size: 0.75rem; color: var(--text-muted); }
     </style>
 </head>
 <body>
-
     <div class="container">
         <div class="card">
-            <h2>L&amp;U Controller</h2>
-            <div class="subtitle">Configuración Geométrica y Operativa</div>
+            <h2>L&amp;U Monitor</h2>
+            <div class="subtitle">Configuración Geométrica y Operativa del Estanque</div>
 
-            <form id="config-form" novalidate>
-                <div class="form-group">
-                    <label for="model">Modelo de Control:</label>
-                    <select id="model" name="model">
-                        <option value="presion" selected>Presión Constante (Con Descanso Programado)</option>
-                        <option value="nm">Modo Normal / NM (Demanda / Horarios)</option>
-                    </select>
-                </div>
+            <div class="session-bar">
+                <div id="session-info">Sesión: <strong>Invitado</strong></div>
+                <button type="button" id="btn-logout" class="btn-logout">Cerrar Sesión</button>
+            </div>
 
-                <!-- HORARIOS DE PRESIÓN CONSTANTE -->
-                <div id="presion-schedule-group" class="form-group" style="background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 15px;">
-                    <label style="margin-bottom: 8px; font-size: 0.88rem; color: var(--accent-color);">Gestión de Horarios:</label>
-                    
-                    <label style="font-size: 0.75rem; color: var(--warning-color); margin-bottom: 4px; font-weight: bold;">🌙 HORARIO DE DESCANSO (Bomba Bloqueada)</label>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;">
-                        <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
-                            <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">INICIO DESCANSO</span>
-                            <div style="display: flex; gap: 2px;">
-                                <select id="rest-start-h" style="padding: 4px; font-size: 0.8rem;"></select>
-                                <select id="rest-start-m" style="padding: 4px; font-size: 0.8rem;"></select>
-                                <select id="rest-start-ampm" style="padding: 4px; font-size: 0.8rem;"><option value="AM" selected>AM</option><option value="PM">PM</option></select>
-                            </div>
+            <form id="config-form">
+                <div class="section-box">
+                    <div class="section-title">1. Geometría del Tanque (cm)</div>
+
+                    <div class="form-group">
+                        <label for="tank">Tipo de Tanque</label>
+                        <select id="tank">
+                            <option value="cilindrico">Cilíndrico</option>
+                            <option value="cuadrado">Cuadrado</option>
+                            <option value="rectangular">Rectangular</option>
+                            <option value="cono">Cono Invertido</option>
+                        </select>
+                    </div>
+
+                    <div class="two-col">
+                        <div class="form-group">
+                            <label for="th">Altura Total <span class="hint">(cm)</span></label>
+                            <input type="number" id="th" step="0.1" min="10" value="190" required>
                         </div>
-                        <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
-                            <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">FIN DESCANSO</span>
-                            <div style="display: flex; gap: 2px;">
-                                <select id="rest-end-h" style="padding: 4px; font-size: 0.8rem;"></select>
-                                <select id="rest-end-m" style="padding: 4px; font-size: 0.8rem;"></select>
-                                <select id="rest-end-ampm" style="padding: 4px; font-size: 0.8rem;"><option value="AM" selected>AM</option><option value="PM">PM</option></select>
-                            </div>
+                        <div class="form-group">
+                            <label for="offset">Zona Muerta / Offset <span class="hint">(cm)</span></label>
+                            <input type="number" id="offset" step="0.1" min="0" value="20" required>
                         </div>
                     </div>
 
-                    <label style="font-size: 0.75rem; color: var(--success-color); margin-bottom: 4px; font-weight: bold;">⚡ HORARIO DE TRABAJO (Calculado Automáticamente)</label>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;">
-                        <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
-                            <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">INICIO TRABAJO</span>
-                            <div style="display: flex; gap: 2px;">
-                                <select id="work-start-h" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"></select>
-                                <select id="work-start-m" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"></select>
-                                <select id="work-start-ampm" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"><option value="AM" selected>AM</option><option value="PM">PM</option></select>
-                            </div>
+                    <div id="geom-cilindrico" class="form-group">
+                        <label for="radio_cilindro">Radio del Cilindro <span class="hint">(cm)</span></label>
+                        <input type="number" id="radio_cilindro" step="0.1" min="1" value="30.25">
+                    </div>
+
+                    <div id="geom-cuadrado" class="form-group" style="display:none;">
+                        <label for="lado_cuadrado">Lado del Cuadrado <span class="hint">(cm)</span></label>
+                        <input type="number" id="lado_cuadrado" step="0.1" min="1" value="50">
+                    </div>
+
+                    <div id="geom-rectangular" class="two-col" style="display:none;">
+                        <div class="form-group">
+                            <label for="ancho_rect">Ancho <span class="hint">(cm)</span></label>
+                            <input type="number" id="ancho_rect" step="0.1" min="1" value="40">
                         </div>
-                        <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
-                            <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">FIN TRABAJO</span>
-                            <div style="display: flex; gap: 2px;">
-                                <select id="work-end-h" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"></select>
-                                <select id="work-end-m" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"></select>
-                                <select id="work-end-ampm" disabled style="padding: 4px; font-size: 0.8rem; opacity: 0.8;"><option value="AM">AM</option><option value="PM" selected>PM</option></select>
-                            </div>
+                        <div class="form-group">
+                            <label for="largo_rect">Largo <span class="hint">(cm)</span></label>
+                            <input type="number" id="largo_rect" step="0.1" min="1" value="60">
                         </div>
                     </div>
 
-                    <div>
-                        <label style="font-size: 0.75rem; color: var(--accent-color); margin-bottom: 4px;">🔄 LAPSO PARA ALTERNAR BOMBAS:</label>
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                            <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
-                                <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">HORAS</span>
-                                <input type="number" id="pump-alternate-hours" value="6" style="padding: 5px; font-size: 0.85rem;">
-                            </div>
-                            <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
-                                <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">MINUTOS</span>
-                                <select id="pump-alternate-minutes" style="padding: 5px; font-size: 0.85rem;"></select>
-                            </div>
+                    <div id="geom-cono" class="two-col" style="display:none;">
+                        <div class="form-group">
+                            <label for="radio_inf_cono">Radio Inferior <span class="hint">(cm)</span></label>
+                            <input type="number" id="radio_inf_cono" step="0.1" min="0" value="20">
+                        </div>
+                        <div class="form-group">
+                            <label for="radio_sup_cono">Radio Superior <span class="hint">(cm)</span></label>
+                            <input type="number" id="radio_sup_cono" step="0.1" min="1" value="45">
                         </div>
                     </div>
                 </div>
 
-                <!-- MODO NORMAL / NM -->
-                <div id="nm-schedule-group" class="form-group hidden" style="background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 15px;">
-                    <label style="margin-bottom: 8px; font-size: 0.88rem; color: var(--accent-color);">Gestión Modo Normal (NM):</label>
-                    
-                    <div class="form-group" style="margin-bottom: 10px;">
-                        <label style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 4px;">Días de Operación (Selección Múltiple):</label>
+                <div class="section-box">
+                    <div class="section-title">2. Modelo de Operación de Bombas</div>
+
+                    <div class="form-group">
+                        <label for="model">Modelo</label>
+                        <select id="model">
+                            <option value="presion">Presión Constante</option>
+                            <option value="nm">Modo Normal (NM)</option>
+                        </select>
+                    </div>
+
+                    <div id="presion-section">
+                        <div class="two-col">
+                            <div class="form-group">
+                                <label>Inicio Descanso</label>
+                                <div class="time-row">
+                                    <select id="rest-start-h"></select>
+                                    <select id="rest-start-m"></select>
+                                    <select id="rest-start-ampm">
+                                        <option value="AM">AM</option>
+                                        <option value="PM">PM</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>Fin Descanso</label>
+                                <div class="time-row">
+                                    <select id="rest-end-h"></select>
+                                    <select id="rest-end-m"></select>
+                                    <select id="rest-end-ampm">
+                                        <option value="AM">AM</option>
+                                        <option value="PM">PM</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="two-col">
+                            <div class="form-group">
+                                <label>Inicio Trabajo <span class="hint">(auto)</span></label>
+                                <div class="time-row">
+                                    <select id="work-start-h" disabled style="opacity:0.8;"></select>
+                                    <select id="work-start-m" disabled style="opacity:0.8;"></select>
+                                    <select id="work-start-ampm" disabled style="opacity:0.8;">
+                                        <option value="AM">AM</option>
+                                        <option value="PM">PM</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>Fin Trabajo <span class="hint">(auto)</span></label>
+                                <div class="time-row">
+                                    <select id="work-end-h" disabled style="opacity:0.8;"></select>
+                                    <select id="work-end-m" disabled style="opacity:0.8;"></select>
+                                    <select id="work-end-ampm" disabled style="opacity:0.8;">
+                                        <option value="AM">AM</option>
+                                        <option value="PM">PM</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="two-col">
+                            <div class="form-group">
+                                <label for="pump-alternate-h">Alternar Cada (Horas)</label>
+                                <input type="number" id="pump-alternate-h" min="0" max="168" value="6">
+                            </div>
+                            <div class="form-group">
+                                <label for="pump-alternate-m">Alternar Cada (Minutos)</label>
+                                <select id="pump-alternate-m"></select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="nm-section" style="display:none;">
+                        <label>Días de Operación</label>
                         <div class="days-grid">
-                            <label class="day-checkbox-label"><input type="checkbox" name="nm-days" value="Lunes" checked> Lunes</label>
-                            <label class="day-checkbox-label"><input type="checkbox" name="nm-days" value="Martes" checked> Martes</label>
-                            <label class="day-checkbox-label"><input type="checkbox" name="nm-days" value="Miércoles" checked> Miércoles</label>
-                            <label class="day-checkbox-label"><input type="checkbox" name="nm-days" value="Jueves" checked> Jueves</label>
-                            <label class="day-checkbox-label"><input type="checkbox" name="nm-days" value="Viernes" checked> Viernes</label>
-                            <label class="day-checkbox-label"><input type="checkbox" name="nm-days" value="Sábado" checked> Sábado</label>
-                            <label class="day-checkbox-label"><input type="checkbox" name="nm-days" value="Domingo" checked> Domingo</label>
+                            <label class="day-checkbox"><input type="checkbox" name="nm-days" value="Lunes"> Lunes</label>
+                            <label class="day-checkbox"><input type="checkbox" name="nm-days" value="Martes"> Martes</label>
+                            <label class="day-checkbox"><input type="checkbox" name="nm-days" value="Miércoles"> Miércoles</label>
+                            <label class="day-checkbox"><input type="checkbox" name="nm-days" value="Jueves"> Jueves</label>
+                            <label class="day-checkbox"><input type="checkbox" name="nm-days" value="Viernes"> Viernes</label>
+                            <label class="day-checkbox"><input type="checkbox" name="nm-days" value="Sábado"> Sábado</label>
+                            <label class="day-checkbox"><input type="checkbox" name="nm-days" value="Domingo"> Domingo</label>
                         </div>
-                    </div>
 
-                    <label style="font-size: 0.75rem; color: var(--success-color); margin-bottom: 4px; font-weight: bold;">⏰ HORAS DE TRABAJO (Ajustables)</label>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                        <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
-                            <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">INICIO TRABAJO</span>
-                            <div style="display: flex; gap: 2px;">
-                                <select id="nm-start-h" style="padding: 4px; font-size: 0.8rem;"></select>
-                                <select id="nm-start-m" style="padding: 4px; font-size: 0.8rem;"></select>
-                                <select id="nm-start-ampm" style="padding: 4px; font-size: 0.8rem;"><option value="AM" selected>AM</option><option value="PM">PM</option></select>
+                        <div class="two-col">
+                            <div class="form-group">
+                                <label>Inicio Trabajo</label>
+                                <div class="time-row">
+                                    <select id="nm-start-h"></select>
+                                    <select id="nm-start-m"></select>
+                                    <select id="nm-start-ampm">
+                                        <option value="AM">AM</option>
+                                        <option value="PM">PM</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>Fin Trabajo</label>
+                                <div class="time-row">
+                                    <select id="nm-end-h"></select>
+                                    <select id="nm-end-m"></select>
+                                    <select id="nm-end-ampm">
+                                        <option value="AM">AM</option>
+                                        <option value="PM">PM</option>
+                                    </select>
+                                </div>
                             </div>
                         </div>
-                        <div style="background: var(--card-inner); padding: 6px; border-radius: 6px;">
-                            <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 2px;">FIN TRABAJO</span>
-                            <div style="display: flex; gap: 2px;">
-                                <select id="nm-end-h" style="padding: 4px; font-size: 0.8rem;"></select>
-                                <select id="nm-end-m" style="padding: 4px; font-size: 0.8rem;"></select>
-                                <select id="nm-end-ampm" style="padding: 4px; font-size: 0.8rem;"><option value="AM">AM</option><option value="PM" selected>PM</option></select>
-                            </div>
-                        </div>
                     </div>
                 </div>
 
-                <!-- Tipo de Estanque -->
-                <div class="form-group">
-                    <label for="tank">Tipo de Estanque / Tanque:</label>
-                    <select id="tank" name="tank">
-                        <option value="cilindrico" selected>Cilíndrico</option>
-                        <option value="cuadrado">Cuadrado</option>
-                        <option value="rectangular">Rectangular</option>
-                        <option value="cono">Cono Invertido</option>
-                    </select>
-                </div>
+                <div class="capacity-preview" id="capacity-preview">Capacidad útil estimada: -- L</div>
 
-                <!-- VARIABLES ÚNICAS -->
-                <div id="block-cilindrico" class="tank-params-group">
-                    <div class="form-group" style="margin-bottom:0;">
-                        <label for="radio_cilindro">Radio del Cilindro (cm):</label>
-                        <input type="number" step="any" id="radio_cilindro" value="30.25">
-                    </div>
-                </div>
-
-                <div id="block-cuadrado" class="tank-params-group hidden">
-                    <div class="form-group" style="margin-bottom:0;">
-                        <label for="lado_cuadrado">Ancho / Lado del Cuadrado (cm):</label>
-                        <input type="number" step="any" id="lado_cuadrado" value="50.00">
-                    </div>
-                </div>
-
-                <div id="block-rectangular" class="tank-params-group hidden">
-                    <div class="form-group"><label for="ancho_rect">Ancho del Rectángulo (cm):</label><input type="number" step="any" id="ancho_rect" value="40.00"></div>
-                    <div class="form-group" style="margin-bottom:0;"><label for="largo_rect">Largo del Rectángulo (cm):</label><input type="number" step="any" id="largo_rect" value="60.00"></div>
-                </div>
-
-                <div id="block-cono" class="tank-params-group hidden">
-                    <div class="form-group"><label for="radio_inf_cono">Radio Inferior / Suelo (cm):</label><input type="number" step="any" id="radio_inf_cono" value="20.00"></div>
-                    <div class="form-group" style="margin-bottom:0;"><label for="radio_sup_cono">Radio Superior / Tope (cm):</label><input type="number" step="any" id="radio_sup_cono" value="45.00"></div>
-                </div>
-
-                <div class="form-group">
-                    <label for="th">Altura Total del Estanque (cm):</label>
-                    <input type="number" step="any" id="th" value="190.0">
-                </div>
-
-                <div class="form-group">
-                    <label for="offset">Offset / Zona Muerta (cm): <span class="hint">(Borde superior hasta boya)</span></label>
-                    <input type="number" step="any" id="offset" value="20.0">
-                </div>
-
-                <button type="submit" id="btn-save-cfg" class="btn-submit">Guardar y Abrir Dashboard </button>
+                <button type="submit" class="btn-save">Guardar y Abrir Dashboard</button>
             </form>
-
-            <button type="button" class="btn-secondary" onclick="window.location.href='wifi.html'">
-                📡 Ir a Gestión de Red 
-            </button>
         </div>
         <div class="footer-note">L&amp;U Engineering</div>
     </div>
 
     <script>
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwuLgHfn4RZ-TdXl2vefJrewXClBCJmOWi3yd5Pi5S1rJvAbudVHWYW4bLd9L6bR5D9/exec";
+        const CLAVE_SESION = "lu_session";
+        const CLAVE_CONFIG = "lu_tank_config";
+
+        let sesionActiva = null;
+        try { sesionActiva = JSON.parse(localStorage.getItem(CLAVE_SESION) || "null"); } catch (e) {}
+ 
+        const buildingId = (sesionActiva && sesionActiva.building_id) ? String(sesionActiva.building_id).trim().toLowerCase() : "";
+        const topicSet = buildingId ? `lu/${buildingId}/set` : "lu/tank/set";
+
         const mqtt_host = "de96f323.ala.us-east-1.emqxsl.com";
         const mqtt_port = 8084;
-        const mqtt_user = "Admin";
-        const mqtt_pass = "Admin";
-        let clientId = "WebClient_Cfg_" + Math.random().toString(16).substring(2, 8);
-        let client = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", clientId);
+        const mqtt_user = (sesionActiva && sesionActiva.mqtt_user) ? sesionActiva.mqtt_user : "Admin";
+        const mqtt_pass = (sesionActiva && sesionActiva.mqtt_pass) ? sesionActiva.mqtt_pass : "Admin";
 
-        client.onConnectionLost = function(responseObject) {
-            if (responseObject.errorCode !== 0) console.log("MQTT Conexión perdida");
-        };
+        const esHostingEstatico = window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
 
-        client.connect({
-            timeout: 3,
-            useSSL: true,
-            userName: mqtt_user,
-            password: mqtt_pass,
-            onSuccess: function() { console.log("MQTT Conectado en Index"); },
-            onFailure: function() { console.log("Fallo MQTT en Index"); }
+        const sessionInfoEl = document.getElementById("session-info");
+        if (sesionActiva && sesionActiva.building_id) {
+            sessionInfoEl.innerHTML = `Edificio: <strong>${sesionActiva.building_name || sesionActiva.building_id}</strong> (${sesionActiva.building_id})`;
+        } else {
+            sessionInfoEl.innerHTML = `Sesión: <strong>Sin edificio activo</strong>`;
+        }
+
+        document.getElementById("btn-logout").addEventListener("click", () => {
+            localStorage.removeItem(CLAVE_SESION);
+            window.location.href = "login.html";
         });
+
+        let mqttClient = null;
+        let mqttConectado = false;
+        const clientId = "ConfigClient_" + Math.random().toString(16).substring(2, 8);
+
+        function conectarMQTT() {
+            try {
+                mqttClient = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", clientId);
+                mqttClient.onConnectionLost = () => { mqttConectado = false; };
+                mqttClient.connect({
+                    timeout: 5,
+                    useSSL: true,
+                    userName: mqtt_user,
+                    password: mqtt_pass,
+                    onSuccess: () => { mqttConectado = true; },
+                    onFailure: () => { mqttConectado = false; }
+                });
+            } catch (e) {}
+        }
+        conectarMQTT();
 
         function formatMin(m) {
-            return String(m).padStart(2, '0');
+            return String(m).padStart(2, "0");
         }
 
-        function poblarSelectoresHoraMinuto() {
-            ['rest-start-h', 'rest-end-h', 'work-start-h', 'work-end-h', 'nm-start-h', 'nm-end-h'].forEach(id => {
-                const sel = document.getElementById(id);
-                sel.innerHTML = '';
-                for (let h = 1; h <= 12; h++) {
-                    const opt = document.createElement('option');
-                    opt.value = h;
-                    opt.textContent = h;
-                    sel.appendChild(opt);
-                }
-            });
-
-            ['rest-start-m', 'rest-end-m', 'work-start-m', 'work-end-m', 'nm-start-m', 'nm-end-m', 'pump-alternate-minutes'].forEach(id => {
-                const sel = document.getElementById(id);
-                sel.innerHTML = '';
-                for (let m = 0; m < 60; m++) {
-                    const val = formatMin(m);
-                    const opt = document.createElement('option');
-                    opt.value = val;
-                    opt.textContent = val;
-                    sel.appendChild(opt);
-                }
-            });
-
-            document.getElementById('rest-start-h').value = 12;
-            document.getElementById('rest-start-m').value = '00';
-            document.getElementById('rest-end-h').value = 5;
-            document.getElementById('rest-end-m').value = '00';
-            document.getElementById('pump-alternate-minutes').value = '00';
-            document.getElementById('nm-start-h').value = 8;
-            document.getElementById('nm-start-m').value = '00';
-            document.getElementById('nm-end-h').value = 5;
-            document.getElementById('nm-end-m').value = '00';
-        }
-
-        poblarSelectoresHoraMinuto();
-
-        const tankSelect = document.getElementById('tank');
-        const modelSelect = document.getElementById('model');
-        const presionScheduleGroup = document.getElementById('presion-schedule-group');
-        const nmScheduleGroup = document.getElementById('nm-schedule-group');
-
-        const blockCilindrico = document.getElementById('block-cilindrico');
-        const blockCuadrado = document.getElementById('block-cuadrado');
-        const blockRectangular = document.getElementById('block-rectangular');
-        const blockCono = document.getElementById('block-cono');
-
-        function sincronizarHorarios() {
-            const restEndH = document.getElementById('rest-end-h').value;
-            const restEndM = document.getElementById('rest-end-m').value;
-            const restEndAmPm = document.getElementById('rest-end-ampm').value;
-
-            const restStartH = document.getElementById('rest-start-h').value;
-            const restStartM = document.getElementById('rest-start-m').value;
-            const restStartAmPm = document.getElementById('rest-start-ampm').value;
-
-            document.getElementById('work-start-h').value = restEndH;
-            document.getElementById('work-start-m').value = restEndM;
-            document.getElementById('work-start-ampm').value = restEndAmPm;
-
-            document.getElementById('work-end-h').value = restStartH;
-            document.getElementById('work-end-m').value = restStartM;
-            document.getElementById('work-end-ampm').value = restStartAmPm;
-        }
-
-        ['rest-start-h', 'rest-start-m', 'rest-start-ampm', 'rest-end-h', 'rest-end-m', 'rest-end-ampm'].forEach(id => {
-            document.getElementById(id).addEventListener('change', sincronizarHorarios);
+        ["rest-start-h", "rest-end-h", "work-start-h", "work-end-h", "nm-start-h", "nm-end-h"].forEach(id => {
+            const sel = document.getElementById(id);
+            for (let h = 1; h <= 12; h++) {
+                const opt = document.createElement("option");
+                opt.value = h;
+                opt.textContent = h;
+                sel.appendChild(opt);
+            }
         });
 
-        function updateTankBlocks() {
-            const type = tankSelect.value;
-            blockCilindrico.classList.add('hidden');
-            blockCuadrado.classList.add('hidden');
-            blockRectangular.classList.add('hidden');
-            blockCono.classList.add('hidden');
+        ["rest-start-m", "rest-end-m", "work-start-m", "work-end-m", "nm-start-m", "nm-end-m", "pump-alternate-m"].forEach(id => {
+            const sel = document.getElementById(id);
+            for (let m = 0; m < 60; m++) {
+                const opt = document.createElement("option");
+                opt.value = formatMin(m);
+                opt.textContent = formatMin(m);
+                sel.appendChild(opt);
+            }
+        });
 
-            if (type === 'cilindrico') blockCilindrico.classList.remove('hidden');
-            else if (type === 'cuadrado') blockCuadrado.classList.remove('hidden');
-            else if (type === 'rectangular') blockRectangular.classList.remove('hidden');
-            else if (type === 'cono') blockCono.classList.remove('hidden');
+        function sincronizarHorariosTrabajo() {
+            document.getElementById("work-start-h").value = document.getElementById("rest-end-h").value;
+            document.getElementById("work-start-m").value = document.getElementById("rest-end-m").value;
+            document.getElementById("work-start-ampm").value = document.getElementById("rest-end-ampm").value;
+
+            document.getElementById("work-end-h").value = document.getElementById("rest-start-h").value;
+            document.getElementById("work-end-m").value = document.getElementById("rest-start-m").value;
+            document.getElementById("work-end-ampm").value = document.getElementById("rest-start-ampm").value;
         }
 
-        function updateModelFields() {
-            if (modelSelect.value === 'presion') {
-                presionScheduleGroup.classList.remove('hidden');
-                nmScheduleGroup.classList.add('hidden');
+        ["rest-start-h", "rest-start-m", "rest-start-ampm", "rest-end-h", "rest-end-m", "rest-end-ampm"].forEach(id => {
+            document.getElementById(id).addEventListener("change", sincronizarHorariosTrabajo);
+        });
+
+        function actualizarVisibilidadGeometria() {
+            const t = document.getElementById("tank").value;
+            document.getElementById("geom-cilindrico").style.display = t === "cilindrico" ? "block" : "none";
+            document.getElementById("geom-cuadrado").style.display = t === "cuadrado" ? "block" : "none";
+            document.getElementById("geom-rectangular").style.display = t === "rectangular" ? "grid" : "none";
+            document.getElementById("geom-cono").style.display = t === "cono" ? "grid" : "none";
+            calcularCapacidadUtil();
+        }
+
+        function actualizarVisibilidadModelo() {
+            const m = document.getElementById("model").value;
+            document.getElementById("presion-section").style.display = m === "presion" ? "block" : "none";
+            document.getElementById("nm-section").style.display = m === "nm" ? "block" : "none";
+        }
+
+        function calcularCapacidadUtil() {
+            const tank = document.getElementById("tank").value;
+            const th = parseFloat(document.getElementById("th").value) || 0;
+            const offset = parseFloat(document.getElementById("offset").value) || 0;
+            const hUtil = Math.max(0, th - offset);
+
+            let volCm3 = 0;
+            if (tank === "cilindrico") {
+                const r = parseFloat(document.getElementById("radio_cilindro").value) || 0;
+                volCm3 = Math.PI * r * r * hUtil;
+            } else if (tank === "cuadrado") {
+                const l = parseFloat(document.getElementById("lado_cuadrado").value) || 0;
+                volCm3 = l * l * hUtil;
+            } else if (tank === "rectangular") {
+                const a = parseFloat(document.getElementById("ancho_rect").value) || 0;
+                const l = parseFloat(document.getElementById("largo_rect").value) || 0;
+                volCm3 = a * l * hUtil;
+            } else if (tank === "cono") {
+                const rInf = parseFloat(document.getElementById("radio_inf_cono").value) || 0;
+                const rSup = parseFloat(document.getElementById("radio_sup_cono").value) || 0;
+                const rAtH = th > 0 ? rInf + ((rSup - rInf) * (hUtil / th)) : rInf;
+                volCm3 = (Math.PI * hUtil / 3) * (rInf * rInf + rInf * rAtH + rAtH * rAtH);
+            }
+
+            const litros = volCm3 / 1000;
+            document.getElementById("capacity-preview").textContent = `Capacidad útil estimada: ${litros.toFixed(1)} L`;
+        }
+
+        document.getElementById("tank").addEventListener("change", actualizarVisibilidadGeometria);
+        document.getElementById("model").addEventListener("change", actualizarVisibilidadModelo);
+        ["th", "offset", "radio_cilindro", "lado_cuadrado", "ancho_rect", "largo_rect", "radio_inf_cono", "radio_sup_cono"].forEach(id => {
+            document.getElementById(id).addEventListener("input", calcularCapacidadUtil);
+        });
+
+        function cargarConfigGuardada() {
+            let saved = null;
+            try { saved = JSON.parse(localStorage.getItem(CLAVE_CONFIG) || "null"); } catch (e) {}
+
+            if (saved) {
+                if (saved.tank) document.getElementById("tank").value = saved.tank;
+                if (saved.th !== undefined) document.getElementById("th").value = saved.th;
+                if (saved.offset !== undefined) document.getElementById("offset").value = saved.offset;
+                if (saved.radio_cilindro !== undefined) document.getElementById("radio_cilindro").value = saved.radio_cilindro;
+                if (saved.lado_cuadrado !== undefined) document.getElementById("lado_cuadrado").value = saved.lado_cuadrado;
+                if (saved.ancho_rect !== undefined) document.getElementById("ancho_rect").value = saved.ancho_rect;
+                if (saved.largo_rect !== undefined) document.getElementById("largo_rect").value = saved.largo_rect;
+                if (saved.radio_inf_cono !== undefined) document.getElementById("radio_inf_cono").value = saved.radio_inf_cono;
+                if (saved.radio_sup_cono !== undefined) document.getElementById("radio_sup_cono").value = saved.radio_sup_cono;
+
+                if (saved.model) document.getElementById("model").value = saved.model;
+                document.getElementById("rest-start-h").value = saved.restStartH || 12;
+                document.getElementById("rest-start-m").value = formatMin(saved.restStartM || 0);
+                document.getElementById("rest-start-ampm").value = saved.restStartAmPm || "AM";
+                document.getElementById("rest-end-h").value = saved.restEndH || 5;
+                document.getElementById("rest-end-m").value = formatMin(saved.restEndM || 0);
+                document.getElementById("rest-end-ampm").value = saved.restEndAmPm || "AM";
+
+                document.getElementById("pump-alternate-h").value = saved.pumpAlternateHours !== undefined ? saved.pumpAlternateHours : 6;
+                document.getElementById("pump-alternate-m").value = formatMin(saved.pumpAlternateMinutes || 0);
+
+                const dias = Array.isArray(saved.nmDays) ? saved.nmDays : ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+                document.querySelectorAll('input[name="nm-days"]').forEach(cb => {
+                    cb.checked = dias.includes(cb.value);
+                });
+
+                document.getElementById("nm-start-h").value = saved.nmStartH || 8;
+                document.getElementById("nm-start-m").value = formatMin(saved.nmStartM || 0);
+                document.getElementById("nm-start-ampm").value = saved.nmStartAmPm || "AM";
+                document.getElementById("nm-end-h").value = saved.nmEndH || 5;
+                document.getElementById("nm-end-m").value = formatMin(saved.nmEndM || 0);
+                document.getElementById("nm-end-ampm").value = saved.nmEndAmPm || "PM";
             } else {
-                presionScheduleGroup.classList.add('hidden');
-                nmScheduleGroup.classList.remove('hidden');
+                document.getElementById("rest-start-h").value = 12;
+                document.getElementById("rest-start-m").value = "00";
+                document.getElementById("rest-start-ampm").value = "AM";
+                document.getElementById("rest-end-h").value = 5;
+                document.getElementById("rest-end-m").value = "00";
+                document.getElementById("rest-end-ampm").value = "AM";
+                document.getElementById("pump-alternate-m").value = "00";
+                document.querySelectorAll('input[name="nm-days"]').forEach(cb => { cb.checked = true; });
+                document.getElementById("nm-start-h").value = 8;
+                document.getElementById("nm-start-m").value = "00";
+                document.getElementById("nm-start-ampm").value = "AM";
+                document.getElementById("nm-end-h").value = 5;
+                document.getElementById("nm-end-m").value = "00";
+                document.getElementById("nm-end-ampm").value = "PM";
             }
+
+            sincronizarHorariosTrabajo();
+            actualizarVisibilidadGeometria();
+            actualizarVisibilidadModelo();
+            calcularCapacidadUtil();
         }
 
-        tankSelect.addEventListener('change', updateTankBlocks);
-        modelSelect.addEventListener('change', updateModelFields);
+        cargarConfigGuardada();
 
-        function aplicarValoresGuardados(c) {
-            if (!c) return;
-            if (c.model) {
-                modelSelect.value = c.model;
-                updateModelFields();
-            }
-            if (c.tank) {
-                tankSelect.value = c.tank;
-                updateTankBlocks();
-            }
-            if (c.th !== undefined) document.getElementById('th').value = c.th;
-            if (c.offset !== undefined) document.getElementById('offset').value = c.offset;
-            if (c.radio_cilindro !== undefined) document.getElementById('radio_cilindro').value = c.radio_cilindro;
-            if (c.lado_cuadrado !== undefined) document.getElementById('lado_cuadrado').value = c.lado_cuadrado;
-            if (c.ancho_rect !== undefined) document.getElementById('ancho_rect').value = c.ancho_rect;
-            if (c.largo_rect !== undefined) document.getElementById('largo_rect').value = c.largo_rect;
-            if (c.radio_inf_cono !== undefined) document.getElementById('radio_inf_cono').value = c.radio_inf_cono;
-            if (c.radio_sup_cono !== undefined) document.getElementById('radio_sup_cono').value = c.radio_sup_cono;
-
-            if (c.pumpAlternateHours !== undefined) document.getElementById('pump-alternate-hours').value = c.pumpAlternateHours;
-            if (c.pumpAlternateMinutes !== undefined) document.getElementById('pump-alternate-minutes').value = formatMin(c.pumpAlternateMinutes);
-        }
-
-        fetch('/status')
-            .then(res => res.json())
-            .then(data => {
-                let merged = {};
-                const localCfg = localStorage.getItem('lu_tank_config');
-                if (localCfg) {
-                    try { merged = Object.assign(merged, JSON.parse(localCfg)); } catch (e) {}
-                }
-                if (data) {
-                    merged = Object.assign(merged, data);
-                }
-                aplicarValoresGuardados(merged);
-            }).catch(() => {
-                const localCfg = localStorage.getItem('lu_tank_config');
-                if (localCfg) {
-                    try { aplicarValoresGuardados(JSON.parse(localCfg)); } catch (e) {}
-                }
-            });
-
-        document.getElementById('config-form').addEventListener('submit', function(e) {
+        document.getElementById("config-form").addEventListener("submit", function(e) {
             e.preventDefault();
+            sincronizarHorariosTrabajo();
 
-            const th = parseFloat(document.getElementById('th').value);
-            const offset = parseFloat(document.getElementById('offset').value);
+            const restStartH = parseInt(document.getElementById("rest-start-h").value, 10);
+            const restStartM = parseInt(document.getElementById("rest-start-m").value, 10);
+            const restStartAmPm = document.getElementById("rest-start-ampm").value;
 
-            if (isNaN(th) || th <= 0) {
-                alert('Introduce una Altura Total válida mayor que 0.');
-                return;
-            }
+            const restEndH = parseInt(document.getElementById("rest-end-h").value, 10);
+            const restEndM = parseInt(document.getElementById("rest-end-m").value, 10);
+            const restEndAmPm = document.getElementById("rest-end-ampm").value;
 
-            if (isNaN(offset) || offset < 0 || offset >= th) {
-                alert('Error: El Offset (zona muerta) debe ser mayor o igual a 0 y menor que la Altura Total del estanque.');
-                return;
-            }
+            const workStartH = parseInt(document.getElementById("work-start-h").value, 10);
+            const workStartM = parseInt(document.getElementById("work-start-m").value, 10);
+            const workStartAmPm = document.getElementById("work-start-ampm").value;
 
-            const altHours = parseInt(document.getElementById('pump-alternate-hours').value, 10);
-            const altMins = parseInt(document.getElementById('pump-alternate-minutes').value, 10);
-            if (modelSelect.value === 'presion' && (isNaN(altHours) || altHours < 0 || isNaN(altMins) || altMins < 0 || (altHours === 0 && altMins === 0))) {
-                alert('Introduce un lapso válido de alternancia (mínimo 1 minuto).');
-                return;
-            }
+            const workEndH = parseInt(document.getElementById("work-end-h").value, 10);
+            const workEndM = parseInt(document.getElementById("work-end-m").value, 10);
+            const workEndAmPm = document.getElementById("work-end-ampm").value;
 
-            const selectedDays = [];
-            document.querySelectorAll('input[name="nm-days"]:checked').forEach(cb => {
-                selectedDays.push(cb.value);
-            });
+            const altHours = Math.max(0, parseInt(document.getElementById("pump-alternate-h").value, 10) || 0);
+            const altMins = Math.max(0, parseInt(document.getElementById("pump-alternate-m").value, 10) || 0);
+            const altTotalMins = Math.max(1, (altHours * 60) + altMins);
 
-            if (modelSelect.value === 'nm' && selectedDays.length === 0) {
-                alert('Por favor selecciona al menos un día para el Modo Normal (NM).');
-                return;
-            }
+            const nmDays = [];
+            document.querySelectorAll('input[name="nm-days"]:checked').forEach(cb => nmDays.push(cb.value));
 
-            const tankType = tankSelect.value;
-            let rCil = 0, lCuad = 0, aRect = 0, lRect = 0, rInf = 0, rSup = 0;
+            const nmStartH = parseInt(document.getElementById("nm-start-h").value, 10);
+            const nmStartM = parseInt(document.getElementById("nm-start-m").value, 10);
+            const nmStartAmPm = document.getElementById("nm-start-ampm").value;
 
-            if (tankType === 'cilindrico') {
-                rCil = parseFloat(document.getElementById('radio_cilindro').value) || 0;
-            } else if (tankType === 'cuadrado') {
-                lCuad = parseFloat(document.getElementById('lado_cuadrado').value) || 0;
-            } else if (tankType === 'rectangular') {
-                aRect = parseFloat(document.getElementById('ancho_rect').value) || 0;
-                lRect = parseFloat(document.getElementById('largo_rect').value) || 0;
-            } else if (tankType === 'cono') {
-                rInf = parseFloat(document.getElementById('radio_inf_cono').value) || 0;
-                rSup = parseFloat(document.getElementById('radio_sup_cono').value) || 0;
-            }
+            const nmEndH = parseInt(document.getElementById("nm-end-h").value, 10);
+            const nmEndM = parseInt(document.getElementById("nm-end-m").value, 10);
+            const nmEndAmPm = document.getElementById("nm-end-ampm").value;
 
-            const safeAltHours = isNaN(altHours) ? 6 : altHours;
-            const safeAltMins = isNaN(altMins) ? 0 : altMins;
-
-            const configData = {
-                model: modelSelect.value,
-                restStartH: parseInt(document.getElementById('rest-start-h').value),
-                restStartM: parseInt(document.getElementById('rest-start-m').value),
-                restStartAmPm: document.getElementById('rest-start-ampm').value,
-                restEndH: parseInt(document.getElementById('rest-end-h').value),
-                restEndM: parseInt(document.getElementById('rest-end-m').value),
-                restEndAmPm: document.getElementById('rest-end-ampm').value,
-                
-                workStartH: parseInt(document.getElementById('work-start-h').value),
-                workStartM: parseInt(document.getElementById('work-start-m').value),
-                workStartAmPm: document.getElementById('work-start-ampm').value,
-                workEndH: parseInt(document.getElementById('work-end-h').value),
-                workEndM: parseInt(document.getElementById('work-end-m').value),
-                workEndAmPm: document.getElementById('work-end-ampm').value,
-
-                restTime: `${document.getElementById('rest-start-h').value}:${document.getElementById('rest-start-m').value} ${document.getElementById('rest-start-ampm').value} a ${document.getElementById('rest-end-h').value}:${document.getElementById('rest-end-m').value} ${document.getElementById('rest-end-ampm').value}`,
-                workTime: `${document.getElementById('work-start-h').value}:${document.getElementById('work-start-m').value} ${document.getElementById('work-start-ampm').value} a ${document.getElementById('work-end-h').value}:${document.getElementById('work-end-m').value} ${document.getElementById('work-end-ampm').value}`,
-                
-                pumpAlternateHours: safeAltHours,
-                pumpAlternateMinutes: safeAltMins,
-                pumpAlternateIntervalMins: (safeAltHours * 60) + safeAltMins,
-
-                nmDays: selectedDays,
-                nmStartH: parseInt(document.getElementById('nm-start-h').value),
-                nmStartM: parseInt(document.getElementById('nm-start-m').value),
-                nmStartAmPm: document.getElementById('nm-start-ampm').value,
-                nmEndH: parseInt(document.getElementById('nm-end-h').value),
-                nmEndM: parseInt(document.getElementById('nm-end-m').value),
-                nmEndAmPm: document.getElementById('nm-end-ampm').value,
-                nmTime: `${document.getElementById('nm-start-h').value}:${document.getElementById('nm-start-m').value} ${document.getElementById('nm-start-ampm').value} a ${document.getElementById('nm-end-h').value}:${document.getElementById('nm-end-m').value} ${document.getElementById('nm-end-ampm').value}`,
-
-                tank: tankType,
-                th: th,
-                offset: offset,
-                radio_cilindro: rCil,
-                lado_cuadrado: lCuad,
-                ancho_rect: aRect,
-                largo_rect: lRect,
-                radio_inf_cono: rInf,
-                radio_sup_cono: rSup
+            const cfgObj = {
+                tank: document.getElementById("tank").value,
+                th: parseFloat(document.getElementById("th").value) || 190,
+                offset: parseFloat(document.getElementById("offset").value) || 20,
+                radio_cilindro: parseFloat(document.getElementById("radio_cilindro").value) || 30.25,
+                lado_cuadrado: parseFloat(document.getElementById("lado_cuadrado").value) || 50,
+                ancho_rect: parseFloat(document.getElementById("ancho_rect").value) || 40,
+                largo_rect: parseFloat(document.getElementById("largo_rect").value) || 60,
+                radio_inf_cono: parseFloat(document.getElementById("radio_inf_cono").value) || 20,
+                radio_sup_cono: parseFloat(document.getElementById("radio_sup_cono").value) || 45,
+                model: document.getElementById("model").value,
+                restStartH, restStartM, restStartAmPm,
+                restEndH, restEndM, restEndAmPm,
+                workStartH, workStartM, workStartAmPm,
+                workEndH, workEndM, workEndAmPm,
+                restTime: `${restStartH}:${formatMin(restStartM)} ${restStartAmPm} a ${restEndH}:${formatMin(restEndM)} ${restEndAmPm}`,
+                workTime: `${workStartH}:${formatMin(workStartM)} ${workStartAmPm} a ${workEndH}:${formatMin(workEndM)} ${workEndAmPm}`,
+                pumpAlternateHours: altHours,
+                pumpAlternateMinutes: altMins,
+                pumpAlternateIntervalMins: altTotalMins,
+                nmDays,
+                nmStartH, nmStartM, nmStartAmPm,
+                nmEndH, nmEndM, nmEndAmPm,
+                nmTime: `${nmStartH}:${formatMin(nmStartM)} ${nmStartAmPm} a ${nmEndH}:${formatMin(nmEndM)} ${nmEndAmPm}`
             };
 
-            localStorage.setItem('lu_tank_config', JSON.stringify(configData));
+            localStorage.setItem(CLAVE_CONFIG, JSON.stringify(cfgObj));
 
-            if (client && client.isConnected()) {
-                let message = new Paho.MQTT.Message(JSON.stringify(configData));
-                message.destinationName = "lu/tank/set";
-                client.send(message);
+            if (mqttClient && mqttConectado) {
+                try {
+                    const msg = new Paho.MQTT.Message(JSON.stringify({ config: cfgObj, plan: cfgObj }));
+                    msg.destinationName = topicSet;
+                    mqttClient.send(msg);
+                } catch (err) {}
             }
 
-            fetch('/config', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(configData)
-            }).catch(() => {});
+            if (sesionActiva && sesionActiva.token && buildingId) {
+                fetch(APPS_SCRIPT_URL, {
+                    method: "POST",
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify({
+                        action: "saveConfig",
+                        token: sesionActiva.token,
+                        building_id: buildingId,
+                        config: cfgObj
+                    })
+                }).catch(() => {});
+            }
 
-            window.location.href = 'dashboard.html';
+            if (!esHostingEstatico) {
+                fetch("/config", {
+                    method: "POST",
+                    cache: "no-store",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(cfgObj)
+                }).catch(() => {});
+            }
+
+            window.location.href = "dashboard.html";
         });
-
-        updateTankBlocks();
-        updateModelFields();
-        sincronizarHorarios();
     </script>
 </body>
 </html>

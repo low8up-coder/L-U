@@ -527,10 +527,17 @@
     </div>
 
     <script>
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwuLgHfn4RZ-TdXl2vefJrewXClBCJmOWi3yd5Pi5S1rJvAbudVHWYW4bLd9L6bR5D9/exec";
+        let sesionActiva = null;
+        try { sesionActiva = JSON.parse(localStorage.getItem("lu_session") || "null"); } catch (e) {}
+        const buildingId = (sesionActiva && sesionActiva.building_id) ? String(sesionActiva.building_id).trim().toLowerCase() : "";
+        const topicTelemetry = buildingId ? `lu/${buildingId}/telemetry` : "lu/tank/telemetry";
+        const topicSet = buildingId ? `lu/${buildingId}/set` : "lu/tank/set";
+
         const mqtt_host = "de96f323.ala.us-east-1.emqxsl.com";
         const mqtt_port = 8084;
-        const mqtt_user = "Admin";
-        const mqtt_pass = "Admin";
+        const mqtt_user = (sesionActiva && sesionActiva.mqtt_user) ? sesionActiva.mqtt_user : "Admin";
+        const mqtt_pass = (sesionActiva && sesionActiva.mqtt_pass) ? sesionActiva.mqtt_pass : "Admin";
 
         const esHostingEstatico = window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
 
@@ -887,7 +894,7 @@
         };
 
         client.onMessageArrived = function(message) {
-            if (message.destinationName === "lu/tank/telemetry") {
+            if (message.destinationName === topicTelemetry) {
                 try {
                     const data = JSON.parse(message.payloadString);
                     fallaEcoActiva = (data.falla_eco === 1);
@@ -920,7 +927,7 @@
                 userName: mqtt_user,
                 password: mqtt_pass,
                 onSuccess: function() {
-                    client.subscribe("lu/tank/telemetry");
+                    client.subscribe(topicTelemetry);
                 },
                 onFailure: function() {
                     agendarReconexionMQTT();
@@ -941,6 +948,20 @@
                 message.destinationName = topic;
                 client.send(message);
             }
+        }
+
+        function guardarConfigEnNube(configObj) {
+            if (!sesionActiva || !sesionActiva.token || !buildingId) return;
+            fetch(APPS_SCRIPT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                    action: 'saveConfig',
+                    token: sesionActiva.token,
+                    building_id: buildingId,
+                    config: configObj
+                })
+            }).catch(() => {});
         }
 
         const rawConfig = localStorage.getItem('lu_tank_config');
@@ -1237,7 +1258,8 @@
             actualizarCuentaRegresiva();
             quickEditPanel.classList.add('hidden');
 
-            enviarComandoRemoto("lu/tank/set", { plan: cfg });
+            enviarComandoRemoto(topicSet, { plan: cfg });
+            guardarConfigEnNube(cfg);
 
             if (!esHostingEstatico) {
                 fetch('/config', {
@@ -1387,7 +1409,8 @@
             const offsetVal = data.offset !== undefined ? Number(data.offset) : 20;
             const thVal = Number(data.th) || 190;
 
-            document.getElementById('dash-tank-type').textContent = `${tankNames[data.tank] || 'Estanque'} • Offset: ${offsetVal} cm`;
+            const edifLabel = buildingId ? ` (${buildingId})` : '';
+            document.getElementById('dash-tank-type').textContent = `${tankNames[data.tank] || 'Estanque'}${edifLabel} • Offset: ${offsetVal} cm`;
             document.getElementById('dash-percent').textContent = riesgoDesbordeActivo ? `${nivelReal.toFixed(1)}% (DESB)` : `${porcentaje.toFixed(1)}%`;
             document.getElementById('dash-liters').textContent = `${Math.round(litros)} / ${Math.round(capacidadTotal)} L`;
             document.getElementById('dash-flow').textContent = `${caudal.toFixed(1)} L/min`;
@@ -1487,7 +1510,7 @@
             manualPump1 = !manualPump1;
             bloqueoSyncHasta = Date.now() + 1500;
             actualizarEstadoRelesWeb();
-            enviarComandoRemoto("lu/tank/set", { pump1: manualPump1 });
+            enviarComandoRemoto(topicSet, { pump1: manualPump1 });
             if (!esHostingEstatico) {
                 fetch(`/pump1?state=${manualPump1 ? '1' : '0'}`).catch(() => {});
             }
@@ -1498,7 +1521,7 @@
             manualPump2 = !manualPump2;
             bloqueoSyncHasta = Date.now() + 1500;
             actualizarEstadoRelesWeb();
-            enviarComandoRemoto("lu/tank/set", { pump2: manualPump2 });
+            enviarComandoRemoto(topicSet, { pump2: manualPump2 });
             if (!esHostingEstatico) {
                 fetch(`/pump2?state=${manualPump2 ? '1' : '0'}`).catch(() => {});
             }
@@ -1511,7 +1534,7 @@
             manualPump2 = estadoGlobal;
             bloqueoSyncHasta = Date.now() + 1500;
             actualizarEstadoRelesWeb();
-            enviarComandoRemoto("lu/tank/set", { pumpAll: estadoGlobal });
+            enviarComandoRemoto(topicSet, { pumpAll: estadoGlobal });
             if (!esHostingEstatico) {
                 fetch(`/pumpAll?state=${estadoGlobal ? '1' : '0'}`).catch(() => {});
             }

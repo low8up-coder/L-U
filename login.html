@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>L&amp;U Monitor - Acceso y Gestor</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: #1e293b;
+            --card-inner: #334155;
+            --text-color: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-color: #3b82f6;
+            --accent-hover: #2563eb;
+            --success-color: #10b981;
+            --danger-color: #ef4444;
+            --warning-color: #f59e0b;
+            --border-color: #475569;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            box-sizing: border-box;
+        }
+
+        .container { width: 100%; max-width: 420px; }
+
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        h2 { margin: 0 0 4px 0; text-align: center; font-size: 1.5rem; }
+        .subtitle { text-align: center; color: var(--text-muted); font-size: 0.85rem; margin-bottom: 18px; }
+
+        .tabs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .tab {
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            background-color: var(--card-inner);
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .tab.active {
+            background-color: var(--accent-color);
+            border-color: var(--accent-color);
+            color: #ffffff;
+        }
+
+        .form-group { margin-bottom: 13px; }
+
+        label {
+            display: block;
+            font-size: 0.82rem;
+            font-weight: 600;
+            margin-bottom: 5px;
+            color: var(--text-color);
+        }
+
+        .hint { font-size: 0.72rem; color: var(--text-muted); font-weight: normal; }
+
+        input {
+            width: 100%;
+            padding: 11px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            background-color: var(--card-inner);
+            color: var(--text-color);
+            font-size: 0.92rem;
+            box-sizing: border-box;
+        }
+
+        input:focus {
+            outline: none;
+            border-color: var(--accent-color);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+        }
+
+        .hidden { display: none; }
+
+        .status-box {
+            display: none;
+            border-radius: 8px;
+            padding: 10px 12px;
+            font-size: 0.82rem;
+            margin-bottom: 14px;
+            line-height: 1.35;
+        }
+        .status-box.show { display: block; }
+        .status-error {
+            background-color: rgba(239, 68, 68, 0.16);
+            border: 1px solid var(--danger-color);
+            color: #fca5a5;
+        }
+        .status-info {
+            background-color: rgba(59, 130, 246, 0.16);
+            border: 1px solid var(--accent-color);
+            color: #93c5fd;
+        }
+        .status-ok {
+            background-color: rgba(16, 185, 129, 0.16);
+            border: 1px solid var(--success-color);
+            color: #6ee7b7;
+        }
+
+        .btn-submit {
+            background-color: var(--success-color);
+            color: #064e3b;
+            border: none;
+            border-radius: 8px;
+            padding: 13px;
+            font-size: 0.98rem;
+            font-weight: 800;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 6px;
+            transition: opacity 0.2s;
+        }
+        .btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        .info-note {
+            margin-top: 14px;
+            background: rgba(15, 23, 42, 0.55);
+            border: 1px dashed var(--border-color);
+            border-radius: 8px;
+            padding: 10px;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+
+        .footer-note { text-align: center; margin-top: 14px; font-size: 0.75rem; color: var(--text-muted); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <h2>L&amp;U Monitor</h2>
+            <div class="subtitle">Acceso de Condominio • Máx. 2 Gestores por Edificio</div>
+
+            <div class="tabs">
+                <button type="button" id="tab-login" class="tab active">Iniciar Sesión</button>
+                <button type="button" id="tab-register" class="tab">Crear Credenciales</button>
+            </div>
+
+            <div id="status-box" class="status-box"></div>
+
+            <form id="auth-form" novalidate>
+                <div class="form-group">
+                    <label for="email">Correo Electrónico</label>
+                    <input type="email" id="email" placeholder="gestor@condominio.com" autocomplete="email" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Contraseña</label>
+                    <input type="password" id="password" placeholder="Mínimo 6 caracteres" autocomplete="current-password" required>
+                </div>
+
+                <div id="register-fields" class="hidden">
+                    <div class="form-group">
+                        <label for="building_id">ID del Edificio <span class="hint">(ej. edif_001)</span></label>
+                        <input type="text" id="building_id" placeholder="edif_001" autocapitalize="none">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="invite_code">Código de Invitación <span class="hint">(asignado al edificio)</span></label>
+                        <input type="text" id="invite_code" placeholder="Ej. EDIF001-2026">
+                    </div>
+                </div>
+
+                <button type="submit" id="btn-submit" class="btn-submit">Entrar al Panel</button>
+            </form>
+
+            <div class="info-note" id="mode-helper">
+                Ingresa con tu cuenta registrada para cargar automáticamente los datos de tu edificio y conectarte a su tanque.
+            </div>
+        </div>
+        <div class="footer-note">L&amp;U Engineering</div>
+    </div>
+
+    <script>
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwuLgHfn4RZ-TdXl2vefJrewXClBCJmOWi3yd5Pi5S1rJvAbudVHWYW4bLd9L6bR5D9/exec";
+        const CLAVE_SESION = "lu_session";
+        const CLAVE_CONFIG = "lu_tank_config";
+
+        let modoActual = "login"; // "login" | "register"
+
+        // Si ya existe sesión guardada en el dispositivo, entra directo al dashboard
+        try {
+            const sesionGuardada = JSON.parse(localStorage.getItem(CLAVE_SESION) || "null");
+            if (sesionGuardada && sesionGuardada.token && sesionGuardada.building_id) {
+                window.location.href = "dashboard.html";
+            }
+        } catch (e) {}
+
+        const tabLogin = document.getElementById("tab-login");
+        const tabRegister = document.getElementById("tab-register");
+        const registerFields = document.getElementById("register-fields");
+        const btnSubmit = document.getElementById("btn-submit");
+        const modeHelper = document.getElementById("mode-helper");
+        const statusBox = document.getElementById("status-box");
+
+        function mostrarEstado(tipo, mensaje) {
+            statusBox.className = "status-box show status-" + tipo;
+            statusBox.textContent = mensaje;
+        }
+
+        function limpiarEstado() {
+            statusBox.className = "status-box";
+            statusBox.textContent = "";
+        }
+
+        function cambiarModo(nuevoModo) {
+            modoActual = nuevoModo;
+            limpiarEstado();
+            if (modoActual === "login") {
+                tabLogin.classList.add("active");
+                tabRegister.classList.remove("active");
+                registerFields.classList.add("hidden");
+                btnSubmit.textContent = "Entrar al Panel";
+                modeHelper.textContent = "Ingresa con tu cuenta registrada para cargar automáticamente los datos de tu edificio y conectarte a su tanque.";
+            } else {
+                tabRegister.classList.add("active");
+                tabLogin.classList.remove("active");
+                registerFields.classList.remove("hidden");
+                btnSubmit.textContent = "Crear Gestor y Entrar";
+                modeHelper.textContent = "Al crear tus credenciales se registra tu gestor en la hoja de cálculo (máximo 2 por edificio) y se abre el panel de tu edificio.";
+            }
+        }
+
+        tabLogin.addEventListener("click", () => cambiarModo("login"));
+        tabRegister.addEventListener("click", () => cambiarModo("register"));
+
+        function obtenerDeviceId() {
+            let devId = localStorage.getItem("lu_device_id");
+            if (!devId) {
+                devId = "dev_" + Math.random().toString(36).substring(2, 10);
+                localStorage.setItem("lu_device_id", devId);
+            }
+            return devId;
+        }
+
+        document.getElementById("auth-form").addEventListener("submit", async function(e) {
+            e.preventDefault();
+            limpiarEstado();
+
+            const email = document.getElementById("email").value.trim().toLowerCase();
+            const password = document.getElementById("password").value;
+            const buildingId = document.getElementById("building_id").value.trim().toLowerCase();
+            const inviteCode = document.getElementById("invite_code").value.trim();
+
+            if (!email || !password) {
+                mostrarEstado("error", "Completa tu correo y contraseña.");
+                return;
+            }
+
+            if (modoActual === "register") {
+                if (password.length < 6) {
+                    mostrarEstado("error", "La contraseña debe tener al menos 6 caracteres.");
+                    return;
+                }
+                if (!buildingId || !inviteCode) {
+                    mostrarEstado("error", "Indica el ID del edificio y su código de invitación.");
+                    return;
+                }
+            }
+
+            btnSubmit.disabled = true;
+            mostrarEstado("info", modoActual === "register"
+                ? "Creando gestor en la base de datos y preparando tu edificio..."
+                : "Validando credenciales y cargando configuración del edificio...");
+
+            try {
+                const resp = await fetch(APPS_SCRIPT_URL, {
+                    method: "POST",
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify({
+                        action: modoActual,
+                        email: email,
+                        password: password,
+                        building_id: buildingId,
+                        invite_code: inviteCode,
+                        device_id: obtenerDeviceId()
+                    })
+                });
+
+                const data = await resp.json();
+                if (!data.ok) {
+                    mostrarEstado("error", data.error || "No se pudo completar la operación.");
+                    btnSubmit.disabled = false;
+                    return;
+                }
+
+                const sesionObj = {
+                    token: data.token,
+                    email: email,
+                    building_id: String(data.building_id || "").trim().toLowerCase(),
+                    building_name: data.building_name || data.building_id,
+                    rol: data.rol || "gestor",
+                    mqtt_user: (data.mqtt && data.mqtt.user) ? data.mqtt.user : data.building_id,
+                    mqtt_pass: (data.mqtt && data.mqtt.pass) ? data.mqtt.pass : ""
+                };
+                localStorage.setItem(CLAVE_SESION, JSON.stringify(sesionObj));
+
+                if (data.config && typeof data.config === "object" && Object.keys(data.config).length > 0) {
+                    localStorage.setItem(CLAVE_CONFIG, JSON.stringify(data.config));
+                }
+
+                mostrarEstado("ok", `Listo. Gestor activo para ${sesionObj.building_name} (${sesionObj.building_id}). Redirigiendo...`);
+                setTimeout(() => {
+                    window.location.href = "dashboard.html";
+                }, 400);
+            } catch (err) {
+                mostrarEstado("error", "No hubo respuesta de Google Apps Script. Verifica la URL y los permisos de despliegue.");
+                btnSubmit.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
