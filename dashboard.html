@@ -527,7 +527,7 @@
     </div>
 
     <script>
-        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzuQclVFL7R6KwIy9nSHVkKE94QhRThvA-94WgmYB74L9W3wl2TClDITVXjwPVrrj41/exec";
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyPrL3lAkPzpSHL4a_9WB5LfVOLn9EJ8aBpKX8pq8B0L5qZ45i3OHsxMdHWlV5m1njD/exec";
         let sesionActiva = null;
         try { sesionActiva = JSON.parse(localStorage.getItem("lu_session") || "null"); } catch (e) {}
         const buildingId = (sesionActiva && sesionActiva.building_id) ? String(sesionActiva.building_id).trim().toLowerCase() : "";
