@@ -28,7 +28,10 @@ jobs:
       - name: Preparar web y logo
         run: |
           mkdir -p www assets
-          cp dashboard.html www/index.html
+          cp login.html www/index.html
+          cp login.html www/login.html
+          [ -f "dashboard.html" ] && cp dashboard.html www/dashboard.html
+          [ -f "index.html" ] && cp index.html www/config.html
           if [ -f "logo.png" ]; then
             cp logo.png assets/icon.png
             cp logo.png assets/splash.png
