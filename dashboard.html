@@ -663,6 +663,7 @@
         };
 
         const ultimoEnvioBarraPorTag = {};
+        let client = null;
 
         function expulsarPorSesionCerrada() {
             try { localStorage.removeItem("lu_session"); } catch (e) {}
@@ -687,7 +688,7 @@
             })
             .then(res => res.json())
             .then(data => {
-                if (!data || data.ok === false) {
+                if (data && data.ok === false && data.revoked === true) {
                     expulsarPorSesionCerrada();
                 }
             })
@@ -695,7 +696,7 @@
         }
 
         verificarSesionActiva();
-        setInterval(verificarSesionActiva, 5000);
+        setInterval(verificarSesionActiva, 10000);
         document.addEventListener("visibilitychange", () => {
             if (!document.hidden) verificarSesionActiva();
         });
@@ -712,7 +713,7 @@
         const esHostingEstatico = window.location.hostname.endsWith("github.io") || window.location.protocol === "file:" || esAppNativa;
 
         let clientId = "WebClient_" + Math.random().toString(16).substring(2, 8);
-        let client = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", clientId);
+        client = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", clientId);
         let reconnectTimer = null;
         let bloqueoSyncHasta = 0;
 
@@ -791,7 +792,7 @@
             const btn = document.getElementById('btn-notif');
             const localNotif = obtenerPluginNotifNativo();
 
-            if (localNotif) {
+            if (localNotif && typeof localNotif.checkPermissions === 'function') {
                 try {
                     const perm = await localNotif.checkPermissions();
                     if (perm && perm.display === 'granted') {
@@ -931,9 +932,11 @@
             ultimoEnvioBarraPorTag[tag] = ahora;
 
             const localNotif = obtenerPluginNotifNativo();
-            if (localNotif) {
+            if (localNotif && typeof localNotif.schedule === 'function') {
                 try {
-                    const perm = await localNotif.checkPermissions();
+                    const perm = typeof localNotif.checkPermissions === 'function'
+                        ? await localNotif.checkPermissions()
+                        : { display: 'granted' };
                     if (perm && perm.display === 'granted') {
                         await asegurarCanalAndroid();
                         await localNotif.schedule({
@@ -1069,19 +1072,17 @@
             banner.style.display = 'flex';
         }
 
-        async function preguntarYGuardarAlertas(onResult) {
+        function preguntarYGuardarAlertas(onResult) {
             desbloquearAudioContext();
             const localNotif = obtenerPluginNotifNativo();
 
-            if (localNotif) {
-                try {
-                    const perm = await localNotif.requestPermissions();
+            if (localNotif && typeof localNotif.requestPermissions === 'function') {
+                localNotif.requestPermissions().then(async perm => {
                     const concedido = Boolean(perm && perm.display === 'granted');
                     if (concedido) {
                         alertasAceptadas = true;
                         localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
                         await asegurarCanalAndroid();
-                        document.getElementById('alert-toast').classList.remove('active');
                         mostrarAvisoEstadoPermiso('Alertas activadas', 'Las notificaciones aparecerán en la barra superior de Android.', 'success');
                     } else {
                         mostrarAvisoEstadoPermiso('Permiso requerido', 'Activa las notificaciones de L&U Monitor en Ajustes de Android.', 'warning');
@@ -1089,8 +1090,12 @@
                     await actualizarBotonNotificaciones();
                     actualizarBannerPreguntaAlertas();
                     if (onResult) onResult(concedido);
-                    return;
-                } catch (e) {}
+                }).catch(() => {
+                    actualizarBotonNotificaciones();
+                    actualizarBannerPreguntaAlertas();
+                    if (onResult) onResult(false);
+                });
+                return;
             }
 
             const origenSitio = window.location.origin || window.location.href;
@@ -1110,7 +1115,6 @@
                 localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
                 actualizarBotonNotificaciones();
                 actualizarBannerPreguntaAlertas();
-                document.getElementById('alert-toast').classList.remove('active');
                 mostrarAvisoEstadoPermiso('Alertas activadas', `Quedó guardado que deseas recibir alertas en ${origenSitio}.`, 'success');
                 if (onResult) onResult(true);
                 return;
@@ -1124,7 +1128,6 @@
                         if (concedido) {
                             alertasAceptadas = true;
                             localStorage.setItem(CLAVE_ALERTAS_GUARDADAS, 'true');
-                            document.getElementById('alert-toast').classList.remove('active');
                             mostrarAvisoEstadoPermiso('Alertas activadas', `Quedó guardado que deseas recibir alertas en ${origenSitio}.`, 'success');
                         } else {
                             mostrarAvisoEstadoPermiso('Sin permiso del sistema', `Si dices que sí, se guardará para ${origenSitio}.`, 'warning');
