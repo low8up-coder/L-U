@@ -32,7 +32,7 @@ jobs:
           cp login.html www/login.html
           [ -f "dashboard.html" ] && cp dashboard.html www/dashboard.html
           [ -f "index.html" ] && cp index.html www/config.html
-          [ -f "wifi.html" ] && cp wifi.html www/wifi.html
+          [ -f "wifi_2.html" ] && cp wifi_2.html www/wifi.html
           if [ -f "logo.png" ]; then
             cp logo.png assets/icon.png
             cp logo.png assets/splash.png
@@ -50,7 +50,6 @@ jobs:
             "webDir": "www",
             "plugins": {
               "LocalNotifications": {
-                "smallIcon": "ic_stat_icon_config_sample",
                 "iconColor": "#3B82F6",
                 "sound": "default"
               }
