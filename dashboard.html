@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>L&amp;U Monitor - Dashboard</title>
+    <title>L&U Monitor - Dashboard</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js" type="text/javascript"></script>
     <style>
         :root {
@@ -616,9 +616,9 @@
         let redGuardada = null;
         try { redGuardada = JSON.parse(localStorage.getItem("lu_network_override") || "null"); } catch (e) {}
 
-        const buildingId = (redGuardada && redGuardada.building_id)
-            ? String(redGuardada.building_id).trim().toLowerCase()
-            : ((sesionActiva && sesionActiva.building_id) ? String(sesionActiva.building_id).trim().toLowerCase() : "");
+        const buildingId = (sesionActiva && sesionActiva.building_id)
+            ? String(sesionActiva.building_id).trim().toLowerCase()
+            : ((redGuardada && redGuardada.building_id) ? String(redGuardada.building_id).trim().toLowerCase() : "");
         const topicTelemetry = buildingId ? `lu/${buildingId}/telemetry` : "lu/tank/telemetry";
         const topicSet = buildingId ? `lu/${buildingId}/set` : "lu/tank/set";
 
@@ -1423,6 +1423,31 @@
         }
 
         renderPlanText();
+
+        function sincronizarConfigDesdeNube() {
+            if (!sesionActiva || !sesionActiva.token || !buildingId) return;
+            fetch(APPS_SCRIPT_URL, {
+                method: "POST",
+                cache: "no-store",
+                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                body: JSON.stringify({
+                    action: "getConfig",
+                    token: sesionActiva.token,
+                    building_id: buildingId
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data && data.ok && data.config && typeof data.config === "object" && Object.keys(data.config).length > 0) {
+                    cfg = Object.assign({}, cfg, data.config);
+                    localStorage.setItem("lu_tank_config", JSON.stringify(cfg));
+                    renderPlanText();
+                    actualizarCuentaRegresiva();
+                }
+            })
+            .catch(() => {});
+        }
+        sincronizarConfigDesdeNube();
 
         function alternarVisibilidadCamposPlan(modeloSeleccionado) {
             if (modeloSeleccionado === 'presion') {

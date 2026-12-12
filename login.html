@@ -517,10 +517,14 @@
                     mqtt_user: (data.mqtt && data.mqtt.user) ? data.mqtt.user : data.building_id,
                     mqtt_pass: (data.mqtt && data.mqtt.pass) ? data.mqtt.pass : ""
                 };
+                localStorage.removeItem("lu_network_override");
+                localStorage.removeItem("lu_wifi_config");
                 localStorage.setItem(CLAVE_SESION, JSON.stringify(sesionObj));
 
                 if (data.config && typeof data.config === "object" && Object.keys(data.config).length > 0) {
                     localStorage.setItem(CLAVE_CONFIG, JSON.stringify(data.config));
+                } else {
+                    localStorage.removeItem(CLAVE_CONFIG);
                 }
 
                 mostrarEstado("ok", `Listo. Gestor activo para ${sesionObj.building_name} (${sesionObj.building_id}). Redirigiendo...`);
