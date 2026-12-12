@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>L&U Monitor - Configuración</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js" type="text/javascript"></script>
     <style>
         :root {
             --bg-color: #0f172a;
@@ -272,6 +273,7 @@
 
         .btn-submit:hover { background-color: #059669; }
         .btn-submit:active { transform: scale(0.99); }
+        .btn-submit:disabled { opacity: 0.65; cursor: not-allowed; }
 
         .footer-note { text-align: center; margin-top: 14px; font-size: 0.75rem; color: var(--text-muted); }
 
@@ -440,7 +442,7 @@
                             <div class="preview-icon" id="preview-svg"></div>
                             <div class="preview-text" id="preview-desc">
                                 <strong>Cilíndrico</strong>
-                                Calcula volumen usando $\pi \cdot r^2 \cdot h$.
+                                Calcula volumen usando π · r² · h.
                             </div>
                         </div>
                     </div>
@@ -488,19 +490,22 @@
                     </div>
                 </div>
 
-                <button type="submit" class="btn-submit">Guardar y Ver Dashboard</button>
+                <button type="submit" id="btn-submit-cfg" class="btn-submit">Guardar y Ver Dashboard</button>
             </form>
         </div>
         <div class="footer-note">L&amp;U Engineering</div>
     </div>
 
     <script>
-        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbytvdbAKLx7k533KyUXbkWv8kkgDMSrb101RfmsiNV7YluO_wdI27dGowmi47Gc5aj6/exec";
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyg3G1oxQFfeINK7W6MMngDMv8JmCOefwubSBxXpSlDBWn_YhTPC8xY2ZLNwKa7OHaX/exec";
         const CLAVE_SESION = "lu_session";
         const CLAVE_CONFIG = "lu_tank_config";
 
         let sesionActiva = null;
         try { sesionActiva = JSON.parse(localStorage.getItem(CLAVE_SESION) || "null"); } catch (e) {}
+
+        let redGuardada = null;
+        try { redGuardada = JSON.parse(localStorage.getItem("lu_network_override") || "null"); } catch (e) {}
 
         function obtenerPluginNotifNativo() {
             try {
@@ -518,7 +523,61 @@
 
         const buildingIdSesion = (sesionActiva && sesionActiva.building_id)
             ? String(sesionActiva.building_id).trim().toLowerCase()
-            : "";
+            : ((redGuardada && redGuardada.building_id) ? String(redGuardada.building_id).trim().toLowerCase() : "");
+
+        const topicSet = buildingIdSesion ? `lu/${buildingIdSesion}/set` : "lu/tank/set";
+        const mqtt_host = (redGuardada && redGuardada.mqtt_host) ? redGuardada.mqtt_host : "de96f323.ala.us-east-1.emqxsl.com";
+        const mqtt_port = (redGuardada && redGuardada.mqtt_port) ? Number(redGuardada.mqtt_port) : 8084;
+        const mqtt_user = (redGuardada && redGuardada.mqtt_user)
+            ? redGuardada.mqtt_user
+            : ((sesionActiva && sesionActiva.mqtt_user) ? sesionActiva.mqtt_user : "Admin");
+        const mqtt_pass = (redGuardada && redGuardada.mqtt_pass)
+            ? redGuardada.mqtt_pass
+            : ((sesionActiva && sesionActiva.mqtt_pass) ? sesionActiva.mqtt_pass : "Admin");
+
+        const mqttClientId = "WebCfg_" + Math.random().toString(16).substring(2, 8);
+        const mqttClient = new Paho.MQTT.Client(mqtt_host, Number(mqtt_port), "/mqtt", mqttClientId);
+        let mqttListo = false;
+
+        function conectarMqttConfig() {
+            if (mqttClient.isConnected()) { mqttListo = true; return; }
+            try {
+                mqttClient.connect({
+                    timeout: 4,
+                    useSSL: true,
+                    userName: mqtt_user,
+                    password: mqtt_pass,
+                    onSuccess: () => { mqttListo = true; },
+                    onFailure: () => { mqttListo = false; }
+                });
+            } catch (e) {}
+        }
+        conectarMqttConfig();
+
+        function enviarMqttConfigYPlan(payloadObj) {
+            const raw = JSON.stringify(payloadObj);
+            if (mqttClient.isConnected()) {
+                const msg = new Paho.MQTT.Message(raw);
+                msg.destinationName = topicSet;
+                mqttClient.send(msg);
+                return;
+            }
+            try {
+                mqttClient.connect({
+                    timeout: 3,
+                    useSSL: true,
+                    userName: mqtt_user,
+                    password: mqtt_pass,
+                    onSuccess: () => {
+                        mqttListo = true;
+                        const msg = new Paho.MQTT.Message(raw);
+                        msg.destinationName = topicSet;
+                        mqttClient.send(msg);
+                    },
+                    onFailure: () => {}
+                });
+            } catch (e) {}
+        }
 
         function irALogin() {
             try { localStorage.removeItem(CLAVE_SESION); } catch (e) {}
@@ -636,17 +695,17 @@
         const tankMeta = {
             'cilindrico': {
                 title: 'Cilíndrico',
-                desc: 'Volumen constante por altura: $\\pi \\cdot r^2 \\cdot h$.',
+                desc: 'Volumen constante por altura: π · r² · h.',
                 svg: '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/></svg>'
             },
             'cuadrado': {
                 title: 'Cuadrado',
-                desc: 'Base cuadrada uniforme: $L^2 \\cdot h$.',
+                desc: 'Base cuadrada uniforme: L² · h.',
                 svg: '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>'
             },
             'rectangular': {
                 title: 'Rectangular',
-                desc: 'Base rectangular: $\\text{Ancho} \\cdot \\text{Largo} \\cdot h$.',
+                desc: 'Base rectangular: Ancho · Largo · h.',
                 svg: '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="2"/></svg>'
             },
             'cono': {
@@ -695,6 +754,11 @@
             if (Array.isArray(cfg.nmDays)) {
                 document.querySelectorAll('input[name="nm-days"]').forEach(cb => {
                     cb.checked = cfg.nmDays.includes(cb.value);
+                });
+            } else if (typeof cfg.nmDays === 'string') {
+                const diasArr = cfg.nmDays.split(',').map(s => s.trim());
+                document.querySelectorAll('input[name="nm-days"]').forEach(cb => {
+                    cb.checked = diasArr.includes(cb.value);
                 });
             }
 
@@ -768,7 +832,7 @@
             .catch(() => {});
         }
 
-        document.getElementById('config-form').addEventListener('submit', function(e) {
+        document.getElementById('config-form').addEventListener('submit', async function(e) {
             e.preventDefault();
 
             const model = modelSelect.value;
@@ -849,22 +913,43 @@
                 radio_sup_cono: parseFloat(document.getElementById('radio-sup-cono').value) || 0
             };
 
-            localStorage.setItem(CLAVE_CONFIG, JSON.stringify(cfgObj));
+            const btnSubmitCfg = document.getElementById('btn-submit-cfg');
+            btnSubmitCfg.disabled = true;
+            btnSubmitCfg.textContent = 'Guardando configuración...';
 
-            if (sesionActiva && sesionActiva.token && buildingIdSesion) {
-                fetch(APPS_SCRIPT_URL, {
-                    method: "POST",
-                    headers: { "Content-Type": "text/plain;charset=utf-8" },
-                    body: JSON.stringify({
-                        action: "saveConfig",
-                        token: sesionActiva.token,
-                        building_id: buildingIdSesion,
-                        config: cfgObj
-                    })
-                }).catch(() => {});
+            localStorage.setItem(CLAVE_CONFIG, JSON.stringify(cfgObj));
+            enviarMqttConfigYPlan({ config: cfgObj, plan: cfgObj });
+
+            if (!esAppNativa && window.location.protocol !== 'file:' && !window.location.hostname.endsWith('github.io')) {
+                try {
+                    await fetch('/config', {
+                        method: 'POST',
+                        cache: 'no-store',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ config: cfgObj, plan: cfgObj })
+                    });
+                } catch (e) {}
             }
 
-            window.location.href = "dashboard.html";
+            if (sesionActiva && sesionActiva.token && buildingIdSesion) {
+                try {
+                    await fetch(APPS_SCRIPT_URL, {
+                        method: "POST",
+                        cache: "no-store",
+                        headers: { "Content-Type": "text/plain;charset=utf-8" },
+                        body: JSON.stringify({
+                            action: "saveConfig",
+                            token: sesionActiva.token,
+                            building_id: buildingIdSesion,
+                            config: cfgObj
+                        })
+                    });
+                } catch (e) {}
+            }
+
+            setTimeout(() => {
+                window.location.href = "dashboard.html";
+            }, 250);
         });
     </script>
 </body>
